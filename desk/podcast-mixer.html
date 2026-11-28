@@ -228,6 +228,12 @@
       .take .meta b { display: block; font-size: 14.5px; }
       .take .meta span { font-size: 12px; color: var(--ink-faint); font-family: "IBM Plex Mono", monospace; }
       .take audio { flex: 1; min-width: 200px; height: 38px; }
+      .media-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 10px 0; }
+      .media-row:first-of-type { border-top: none; }
+      .media-row .meta { min-width: 150px; flex: 1; }
+      .media-row .meta b { display: block; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 460px; }
+      .media-row .meta span { font-size: 12px; color: var(--ink-faint); font-family: "IBM Plex Mono", monospace; }
+      .media-thumb { width: 72px; height: 40px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); }
       .empty { color: var(--ink-faint); font-size: 13.5px; padding: 6px 0; }
       .guide { display: grid; gap: 6px; font-size: 13.5px; color: var(--ink-soft); }
       .guide b { color: var(--ink); }
@@ -346,6 +352,17 @@
       </section>
 
       <section class="console" id="console" aria-label="Mixer console"></section>
+
+      <section class="panel" aria-label="Media bin">
+        <h2>Media Bin</h2>
+        <p class="hint">Upload audio clips, pictures, and video clips to use live. Files stay in this browser tab — nothing is sent to a server. Audio clips play into the program mix like the soundboard pads. A picture or video clip takes over the program video — and is recorded — until you hide or stop it.</p>
+        <div class="btn-row" style="margin-bottom:12px; max-width:520px;">
+          <button class="btn primary small" id="mediaUploadBtn" type="button">Upload media</button>
+        </div>
+        <input type="file" id="mediaFileInput" accept="audio/*,video/*,image/*" multiple>
+        <div id="mediaBin"><p class="empty">No media yet. Upload a clip or picture to use it live.</p></div>
+        <p class="hint" id="mediaOverlayState" style="margin-top:10px;">Program video: cameras.</p>
+      </section>
 
       <section class="lower">
         <div class="panel">
@@ -1260,6 +1277,206 @@
       });
     })();
 
+    /* ---------------- Media bin (uploads) ---------------- */
+
+    var mediaItems = [];      // { id, name, kind, url, duration, buffer, src, img, videoEl, srcNode, playing, decodeFailed }
+    var mediaSeq = 0;
+    var mediaOverlay = null;  // the picture/video item currently taking over the program video
+
+    function escHtml(s) {
+      return String(s).replace(/[&<>"']/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+      });
+    }
+    function mediaKindOf(file) {
+      var t = file.type || "";
+      if (t.indexOf("audio/") === 0) return "audio";
+      if (t.indexOf("image/") === 0) return "image";
+      if (t.indexOf("video/") === 0) return "video";
+      return null;
+    }
+    function mediaKindLabel(kind) {
+      return kind === "audio" ? "Audio clip" : (kind === "image" ? "Picture" : "Video clip");
+    }
+
+    function addMediaFiles(fileList) {
+      var rejected = [];
+      Array.prototype.forEach.call(fileList, function (file) {
+        var kind = mediaKindOf(file);
+        if (!kind) { rejected.push(file.name); return; }
+        var item = {
+          id: ++mediaSeq, name: file.name, kind: kind,
+          url: URL.createObjectURL(file), duration: null,
+          buffer: null, src: null, img: null, videoEl: null, srcNode: null,
+          playing: false, decodeFailed: false
+        };
+        mediaItems.push(item);
+        if (kind === "audio") {
+          ensureCtx();
+          file.arrayBuffer().then(function (ab) { return AC.decodeAudioData(ab); }).then(function (buf) {
+            item.buffer = buf; item.duration = buf.duration; renderMediaBin();
+          }).catch(function () {
+            item.decodeFailed = true;
+            showNotice("<strong>Couldn't decode</strong> " + escHtml(item.name) + " — this browser can't play that audio format. It stays in the bin but won't play.");
+            renderMediaBin();
+          });
+        } else if (kind === "image") {
+          var img = new Image();
+          img.onload = function () { renderMediaBin(); };
+          img.onerror = function () { showNotice("<strong>Couldn't load picture</strong> " + escHtml(item.name) + "."); };
+          img.src = item.url;
+          item.img = img;
+        } else {
+          var v = document.createElement("video");
+          v.preload = "metadata"; v.playsInline = true; v.src = item.url;
+          v.addEventListener("loadedmetadata", function () {
+            /* MediaRecorder-style files report Infinity — say so honestly. */
+            item.duration = isFinite(v.duration) ? v.duration : -1;
+            renderMediaBin();
+          });
+          v.addEventListener("ended", function () { if (mediaOverlay === item) hideMediaOverlay(); });
+          item.videoEl = v;
+        }
+      });
+      renderMediaBin();
+      if (rejected.length) {
+        showNotice("<strong>Not added:</strong> " + rejected.map(escHtml).join(", ") + " — the media bin takes audio, video, and picture files only.");
+      }
+    }
+
+    function renderMediaBin() {
+      var bin = document.getElementById("mediaBin");
+      bin.innerHTML = "";
+      if (!mediaItems.length) {
+        var p = document.createElement("p");
+        p.className = "empty";
+        p.textContent = "No media yet. Upload a clip or picture to use it live.";
+        bin.appendChild(p);
+        updateOverlayState();
+        return;
+      }
+      mediaItems.forEach(function (item) {
+        var row = document.createElement("div");
+        row.className = "media-row";
+        row.setAttribute("data-media-id", item.id);
+        if (item.kind === "image") {
+          var th = document.createElement("img");
+          th.className = "media-thumb"; th.src = item.url; th.alt = "";
+          row.appendChild(th);
+        }
+        var meta = document.createElement("div");
+        meta.className = "meta";
+        var b = document.createElement("b"); b.textContent = item.name;
+        var s = document.createElement("span");
+        var detail = mediaKindLabel(item.kind);
+        if (item.kind === "audio" && item.decodeFailed) detail += " · can't decode in this browser";
+        else if (item.duration != null && item.duration >= 0) detail += " · " + fmtTime(item.duration);
+        else if (item.duration === -1) detail += " · duration unknown";
+        else if (item.kind !== "image") detail += " · loading…";
+        s.textContent = detail;
+        meta.appendChild(b); meta.appendChild(s);
+        row.appendChild(meta);
+        var act = document.createElement("button");
+        act.className = "btn small"; act.type = "button";
+        if (item.kind === "audio") {
+          act.textContent = item.playing ? "Stop" : "Play";
+          act.addEventListener("click", function () { if (item.playing) stopAudioClip(item); else playAudioClip(item); });
+        } else if (item.kind === "image") {
+          act.textContent = mediaOverlay === item ? "Hide" : "Show";
+          act.addEventListener("click", function () { if (mediaOverlay === item) hideMediaOverlay(); else showMediaOverlay(item); });
+        } else {
+          act.textContent = item.playing ? "Stop" : "Play";
+          act.addEventListener("click", function () { if (item.playing) stopVideoClip(item); else playVideoClip(item); });
+        }
+        row.appendChild(act);
+        var rm = document.createElement("button");
+        rm.className = "btn small"; rm.type = "button"; rm.textContent = "Remove";
+        rm.addEventListener("click", function () { removeMediaItem(item); });
+        row.appendChild(rm);
+        bin.appendChild(row);
+      });
+      updateOverlayState();
+    }
+
+    function updateOverlayState() {
+      var el = document.getElementById("mediaOverlayState");
+      if (!el) return;
+      if (!mediaOverlay) { el.textContent = "Program video: cameras."; return; }
+      el.textContent = mediaOverlay.kind === "image"
+        ? "Program video: showing picture \u201C" + mediaOverlay.name + "\u201D — tap Hide to return to the cameras."
+        : "Program video: playing video clip \u201C" + mediaOverlay.name + "\u201D — tap Stop to return to the cameras.";
+    }
+
+    function playAudioClip(item) {
+      ensurePadBus();
+      if (item.decodeFailed) { showNotice("<strong>Can't play</strong> " + escHtml(item.name) + " — this browser can't decode that audio format."); return; }
+      if (!item.buffer) { showNotice("<strong>Still loading</strong> " + escHtml(item.name) + " — try again in a moment."); return; }
+      stopAudioClip(item);
+      var src = AC.createBufferSource();
+      src.buffer = item.buffer;
+      src.connect(padGain);
+      item.src = src; item.playing = true;
+      src.onended = function () { if (item.src === src) { item.src = null; item.playing = false; renderMediaBin(); } };
+      src.start();
+      renderMediaBin();
+    }
+    function stopAudioClip(item) {
+      if (item.src) { try { item.src.onended = null; item.src.stop(); } catch (e) {} item.src = null; }
+      if (item.playing) { item.playing = false; renderMediaBin(); }
+    }
+
+    function showMediaOverlay(item) {
+      if (mediaOverlay && mediaOverlay !== item && mediaOverlay.kind === "video") stopVideoClip(mediaOverlay, true);
+      mediaOverlay = item;
+      renderMediaBin();
+    }
+    function hideMediaOverlay() {
+      if (mediaOverlay && mediaOverlay.kind === "video") stopVideoClip(mediaOverlay, true);
+      mediaOverlay = null;
+      renderMediaBin();
+    }
+    function playVideoClip(item) {
+      ensureCtx(); ensurePadBus();
+      if (!item.srcNode) {
+        item.srcNode = AC.createMediaElementSource(item.videoEl);
+        var g = AC.createGain(); g.gain.value = 1;
+        item.srcNode.connect(g); g.connect(padGain);
+      }
+      showMediaOverlay(item);
+      item.playing = true;
+      item.videoEl.play().catch(function () {
+        showNotice("<strong>Couldn't play</strong> " + escHtml(item.name) + ".");
+        item.playing = false; renderMediaBin();
+      });
+      renderMediaBin();
+    }
+    function stopVideoClip(item, keepOverlay) {
+      try { item.videoEl.pause(); item.videoEl.currentTime = 0; } catch (e) {}
+      item.playing = false;
+      if (!keepOverlay && mediaOverlay === item) mediaOverlay = null;
+      renderMediaBin();
+    }
+
+    function removeMediaItem(item) {
+      if (mediaOverlay === item) hideMediaOverlay();
+      if (item.kind === "audio") stopAudioClip(item);
+      if (item.kind === "video") stopVideoClip(item);
+      URL.revokeObjectURL(item.url);
+      mediaItems = mediaItems.filter(function (x) { return x !== item; });
+      renderMediaBin();
+    }
+
+    (function wireMediaUpload() {
+      var btn = document.getElementById("mediaUploadBtn");
+      var input = document.getElementById("mediaFileInput");
+      btn.addEventListener("click", function () { input.click(); });
+      input.addEventListener("change", function () {
+        if (input.files && input.files.length) addMediaFiles(input.files);
+        input.value = "";
+      });
+      renderMediaBin();
+    })();
+
     /* ---------------- Recording (multi-track + program video) ---------------- */
 
     var recSet = null;           // array of { key, label, kind, recorder, chunks, mime }
@@ -1911,11 +2128,38 @@
       var dw = vw * scale, dh = vh * scale;
       ctx.drawImage(video, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
     }
+    function drawCoverImg(ctx, img, x, y, w, h) {
+      var iw = img.naturalWidth, ih = img.naturalHeight;
+      if (!iw || !ih) { ctx.fillStyle = "#000"; ctx.fillRect(x, y, w, h); return; }
+      var scale = Math.max(w / iw, h / ih);
+      var dw = iw * scale, dh = ih * scale;
+      ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    }
+    /* A shown picture or playing video clip takes over the whole program
+       frame. This canvas is what gets recorded, so the media is in the
+       take, not just the preview. Returns false when the media isn't
+       ready yet, so the cameras keep showing instead of a black frame. */
+    function drawMediaOverlay(W, H) {
+      var it = mediaOverlay;
+      if (!it) return false;
+      if (it.kind === "image" && it.img && it.img.complete && it.img.naturalWidth) {
+        drawCoverImg(pctx, it.img, 0, 0, W, H);
+        camLabel("PICTURE", 18, H - 18);
+        return true;
+      }
+      if (it.kind === "video" && it.videoEl && it.videoEl.readyState >= 2 && it.videoEl.videoWidth) {
+        drawCover(pctx, it.videoEl, 0, 0, W, H);
+        camLabel("VIDEO CLIP", 18, H - 18);
+        return true;
+      }
+      return false;
+    }
     function drawProgram() {
       var W = programCanvas.width, H = programCanvas.height;
       var live = liveCams();
       pctx.fillStyle = "#0a0a0a";
       pctx.fillRect(0, 0, W, H);
+      if (mediaOverlay && drawMediaOverlay(W, H)) { drawWatermark(W, H); return; }
       if (!live.length) {
         pctx.fillStyle = "#3d3a33";
         pctx.font = "600 64px 'Barlow Condensed', sans-serif";

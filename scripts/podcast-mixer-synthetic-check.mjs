@@ -11,6 +11,7 @@
 // With no html-path it checks the repo's desk/podcast-mixer.html.
 import http from "node:http";
 import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { deflateSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,6 +47,54 @@ const wavPath = join(mkdtempSync(join(tmpdir(), "mixer-check-")), "test-tones.wa
   }
   writeFileSync(wavPath, buf);
 }
+
+// Synthetic media-bin files: an 880 Hz audio clip (3 s), a solid magenta
+// PNG, and a plain text file (rejection case). The video clip is
+// generated in-page (canvas + MediaRecorder) during the media tests.
+const clipWavPath = join(dirname(wavPath), "clip-880.wav");
+{
+  const sr = 44100, n = sr * 3;
+  const buf = Buffer.alloc(44 + n * 4);
+  buf.write("RIFF", 0); buf.writeUInt32LE(36 + n * 4, 4); buf.write("WAVE", 8);
+  buf.write("fmt ", 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(2, 22);
+  buf.writeUInt32LE(sr, 24); buf.writeUInt32LE(sr * 4, 28); buf.writeUInt16LE(4, 32); buf.writeUInt16LE(16, 34);
+  buf.write("data", 36); buf.writeUInt32LE(n * 4, 40);
+  for (let i = 0; i < n; i++) {
+    const v = Math.round(0.4 * Math.sin(2 * Math.PI * 880 * (i / sr)) * 32767);
+    buf.writeInt16LE(v, 44 + i * 4);
+    buf.writeInt16LE(v, 44 + i * 4 + 2);
+  }
+  writeFileSync(clipWavPath, buf);
+}
+const pngPath = join(dirname(wavPath), "magenta.png");
+{
+  const w = 64, h = 64;
+  const raw = Buffer.alloc(h * (1 + w * 4));
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = y * (1 + w * 4) + 1 + x * 4;
+      raw[o] = 255; raw[o + 1] = 0; raw[o + 2] = 255; raw[o + 3] = 255;
+    }
+  }
+  const crcTable = [];
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcTable[n] = c >>> 0; }
+  const crc32 = (b) => { let c = 0xffffffff; for (const byte of b) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; ihdr[9] = 6; // 8-bit RGBA
+  writeFileSync(pngPath, Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0)),
+  ]));
+}
+const txtPath = join(dirname(wavPath), "notes.txt");
+writeFileSync(txtPath, "not media\n");
 
 const cameraHtml = readFileSync(join(repoRoot, "camera-7rgiz4s1du.html"), "utf8");
 const server = http.createServer((req, res) => {
@@ -370,6 +419,8 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const isRed = (c) => c[0] > 120 && c[1] < 110 && c[2] < 110;
 const isGreen = (c) => c[1] > 80 && c[0] < 110 && c[2] < 110;
 const isBlue = (c) => c[2] > 100 && c[0] < 110 && c[1] < 140;
+const isPureMagenta = (c) => c[0] > 150 && c[1] < 110 && c[2] > 150;
+const isClipCyan = (c) => c[0] < 110 && c[1] > 120 && c[2] > 120;
 
 async function recordTake(seconds, duringFn) {
   const before = await ev(() => document.querySelectorAll("#takes .take-group").length);
@@ -403,6 +454,7 @@ async function analyzeAudio(url) {
       rms0: P.rms(buf, 0), rms1: buf.numberOfChannels > 1 ? P.rms(buf, 1) : 0,
       g300: P.goertzel(buf, 300), g520: P.goertzel(buf, 520),
       g220: P.goertzel(buf, 220), g200: P.goertzel(buf, 200), g6000: P.goertzel(buf, 6000),
+      g440: P.goertzel(buf, 440), g880: P.goertzel(buf, 880),
     };
   }, url);
 }
@@ -1717,6 +1769,140 @@ try {
   check("download: small take keeps the plain one-click link (refactor guard)",
     clockRes.smallDl === "take-97-master-mix.webm" && clockRes.smallClock === true,
     clockRes.smallDl);
+
+  // ===== 24. Media bin (uploads: audio clips, pictures, video clips) =====
+  // Earlier sections drop/switch cameras on this page, so re-establish a
+  // known state first: all 3 cameras live, Single layout, Cam A (red) main.
+  const waitColor = async (pred, timeoutMs = 5000) => {
+    const t0 = Date.now();
+    let c = [0, 0, 0];
+    while (Date.now() - t0 < timeoutMs) {
+      c = await programColor(0.35, 0.35, 0.3, 0.3);
+      if (pred(c)) break;
+      await sleep(250);
+    }
+    return c;
+  };
+  for (let i = 0; i < 3; i++) {
+    // The cam button toggles: stop first if live, then enable on the known device.
+    const live = await ev((idx) => !!document.querySelectorAll("#camList .cam-card video")[idx].srcObject, i);
+    if (live) { await ev((idx) => document.querySelectorAll(".cam-card button")[idx].click(), i); await sleep(300); }
+    await setSelect(`document.querySelectorAll(".cam-card select")[${i}]`, ["cam-a", "cam-b", "cam-c"][i]);
+    await ev((idx) => document.querySelectorAll(".cam-card button")[idx].click(), i);
+    await sleep(500);
+  }
+  await clickText("Single");
+  await ev(() => document.querySelectorAll("#camList .cam-thumb")[0].click());
+  col = await waitColor(isRed);
+  check("media: baseline program shows Cam A (red) before uploads", isRed(col), JSON.stringify(col));
+
+  const mediaInput = await page.$("#mediaFileInput");
+  await mediaInput.uploadFile(clipWavPath, pngPath);
+  // Synthetic video clip generated in-page (cyan frames + 440 Hz audio),
+  // added through the same file input via DataTransfer.
+  const vidGen = await ev(async () => {
+    const c = document.createElement("canvas"); c.width = 640; c.height = 360;
+    const cx = c.getContext("2d");
+    const draw = () => { cx.fillStyle = "#00bcd4"; cx.fillRect(0, 0, 640, 360); };
+    draw();
+    const vs = c.captureStream(30);
+    const ac = new AudioContext();
+    const dest = ac.createMediaStreamDestination();
+    const osc = ac.createOscillator(); osc.frequency.value = 440;
+    const g = ac.createGain(); g.gain.value = 0.25;
+    osc.connect(g); g.connect(dest); osc.start();
+    const stream = new MediaStream([...vs.getVideoTracks(), ...dest.stream.getAudioTracks()]);
+    const rec = new MediaRecorder(stream, { mimeType: "video/webm;codecs=vp9,opus" });
+    const chunks = []; rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    const stopped = new Promise(r => rec.onstop = r);
+    rec.start(200);
+    const iv = setInterval(draw, 100);
+    await new Promise(r => setTimeout(r, 5000));
+    clearInterval(iv); rec.stop(); await stopped; osc.stop();
+    const blob = new Blob(chunks, { type: "video/webm" });
+    const file = new File([blob], "synth-clip.webm", { type: "video/webm" });
+    const input = document.getElementById("mediaFileInput");
+    const dt = new DataTransfer(); dt.items.add(file);
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return blob.size;
+  });
+  await sleep(1500);
+  const binState = await ev(() => [...document.querySelectorAll("#mediaBin .media-row")].map(r => ({
+    name: r.querySelector(".meta b").textContent,
+    meta: r.querySelector(".meta span").textContent,
+    btns: [...r.querySelectorAll("button")].map(b => b.textContent),
+  })));
+  check("media: bin lists uploaded audio, picture, video with type + duration",
+    binState.length === 3 &&
+    binState.some(r => r.name === "clip-880.wav" && /Audio clip/.test(r.meta) && /00:00:03/.test(r.meta) && r.btns.includes("Play") && r.btns.includes("Remove")) &&
+    binState.some(r => r.name === "magenta.png" && /Picture/.test(r.meta) && r.btns.includes("Show")) &&
+    binState.some(r => r.name === "synth-clip.webm" && /Video clip/.test(r.meta) && r.btns.includes("Play")),
+    JSON.stringify(binState) + " vidBytes=" + vidGen);
+
+  const clickMediaBtn = async (name, btnText) => ev((n, t) => {
+    const row = [...document.querySelectorAll("#mediaBin .media-row")].find(r => r.querySelector(".meta b").textContent === n);
+    const b = [...row.querySelectorAll("button")].find(x => x.textContent === t);
+    b.click();
+  }, name, btnText);
+
+  const mediaTake = await recordTake(3, async () => { await clickMediaBtn("clip-880.wav", "Play"); });
+  const mediaMaster = await analyzeAudio(mediaTake.find(t => t.label === "Master mix").url);
+  check("media: audio clip plays into the master mix (880Hz present)",
+    mediaMaster.g880 > 0.004, `g880=${mediaMaster.g880.toFixed(3)}`);
+  await ev(() => { const it = window.mediaItems.find(i => i.name === "clip-880.wav"); if (it && it.playing) window.stopAudioClip(it); });
+
+  // Recorded-frame sampling can hit a not-yet-decoded frame under load —
+  // retry the seek a few times before judging.
+  const frameColorRetry = async (url, pred) => {
+    let f = await frameColorAt(url, 1);
+    for (let i = 0; i < 2 && !pred(f.col); i++) { await sleep(400); f = await frameColorAt(url, 1); }
+    return f;
+  };
+
+  await clickMediaBtn("magenta.png", "Show");
+  col = await waitColor(isPureMagenta);
+  const ovState = await ev(() => document.getElementById("mediaOverlayState").textContent);
+  check("media: picture takes over the program video (magenta)",
+    isPureMagenta(col) && /showing picture/.test(ovState), `col=${col} state="${ovState}"`);
+  const picTake = await recordTake(2);
+  const picFrame = await frameColorRetry(picTake.find(t => t.isVideo).url, isPureMagenta);
+  check("media: picture is in the recorded program video, not just preview",
+    isPureMagenta(picFrame.col), JSON.stringify(picFrame));
+  await clickMediaBtn("magenta.png", "Hide");
+  col = await waitColor(isRed);
+  check("media: Hide returns the program to the cameras (red)", isRed(col), JSON.stringify(col));
+
+  await clickMediaBtn("synth-clip.webm", "Play");
+  col = await waitColor(isClipCyan);
+  check("media: video clip takes over the program video (cyan)", isClipCyan(col), JSON.stringify(col));
+  const vidTake = await recordTake(2);
+  const vidMaster = await analyzeAudio(vidTake.find(t => t.label === "Master mix").url);
+  const vidFrame = await frameColorRetry(vidTake.find(t => t.isVideo).url, isClipCyan);
+  check("media: video clip audio in master (440Hz) + frames in program video (cyan)",
+    vidMaster.g440 > 0.004 && isClipCyan(vidFrame.col),
+    `g440=${vidMaster.g440.toFixed(3)} frame=${vidFrame.col}`);
+  await clickMediaBtn("synth-clip.webm", "Stop");
+  col = await waitColor(isRed);
+  check("media: Stop returns the program to the cameras (red)", isRed(col), JSON.stringify(col));
+
+  await clickMediaBtn("magenta.png", "Show");
+  await waitColor(isPureMagenta);
+  await clickMediaBtn("magenta.png", "Remove");
+  await sleep(600);
+  const afterRemove = await ev(() => document.querySelectorAll("#mediaBin .media-row").length);
+  col = await waitColor(isRed);
+  check("media: removing the shown picture drops it and restores cameras",
+    afterRemove === 2 && isRed(col), `rows=${afterRemove} col=${col}`);
+
+  await mediaInput.uploadFile(txtPath);
+  await sleep(500);
+  const rejState = await ev(() => ({
+    rows: document.querySelectorAll("#mediaBin .media-row").length,
+    notice: document.getElementById("notice").textContent,
+  }));
+  check("media: unsupported file rejected with honest notice, bin unchanged",
+    rejState.rows === 2 && /Not added/.test(rejState.notice), JSON.stringify(rejState).slice(0, 160));
 
   check("no console/page errors across full run", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));
 } catch (err) {
