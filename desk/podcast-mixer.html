@@ -266,6 +266,10 @@
       .cam-ctl { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
       .cam-ctl .btn { justify-content: center; }
       .take video { width: 100%; max-width: 420px; border-radius: 6px; background: #000; display: block; }
+      .take .clock { font-family: "IBM Plex Mono", monospace; font-size: 12.5px; color: var(--ink-soft); min-width: 118px; white-space: nowrap; }
+      .dl-box { display: flex; flex-direction: column; gap: 6px; }
+      .dl-parts { display: flex; flex-wrap: wrap; gap: 6px; max-width: 560px; }
+      .dl-note { font-size: 12px; color: var(--ink-soft); margin: 0; max-width: 520px; }
       .take-group { border-top: 1px solid var(--line); padding: 10px 0 2px; }
       .take-group:first-of-type { border-top: none; }
       .take-group > b { font-size: 15px; }
@@ -346,7 +350,7 @@
       <section class="lower">
         <div class="panel">
           <h2>Soundboard</h2>
-          <p class="hint">Live pads, mixed into the recording. Tap to play, tap again to stop loops.</p>
+          <p class="hint">Live pads, mixed into the recording. Tap to play.</p>
           <div class="pads" id="pads"></div>
           <h2 style="margin-top:18px;">Program bus</h2>
           <p class="hint">Everything you hear — both mics, music, and pads — summed live.</p>
@@ -655,7 +659,12 @@
           if (partner && partner._clearSplitFeed) partner._clearSplitFeed();
         }
         if (ch.splitFeed) ch._clearSplitFeed();
-        if (ch.toneOsc) { try { ch.toneOsc.stop(); } catch (e) {} try { ch.toneOsc.disconnect(); } catch (e) {} ch.toneOsc = null; }
+        if (ch.toneOsc) {
+          try { ch.toneOsc.stop(); } catch (e) {}
+          try { ch.toneOsc.disconnect(); } catch (e) {}
+          (ch.toneOsc._extra || []).forEach(function (n) { try { n.disconnect(); } catch (e) {} });
+          ch.toneOsc = null;
+        }
         if (ch.stream) { ch.stream.getTracks().forEach(function (t) { t.stop(); }); ch.stream = null; }
         ch.hasSource = false;
         liveTag.textContent = "Off"; liveTag.className = "live-tag";
@@ -1429,6 +1438,240 @@
       if (badge) badge.classList.remove("live");
     }
 
+    /* ---------------- Take downloads + playback clock ----------------
+       Safari cannot save a multi-GB Blob through a single object-URL
+       anchor — the download cancels or fails outright (Take 2 on
+       2026-11-28: the 4.48 GB Program video never saved). Large takes
+       therefore get: (a) a streamed single-file save where the browser
+       supports the File System Access API (Chrome/Edge), and (b) a
+       parts route — the blob sliced into 256 MB parts (Blob.slice, no
+       copy), each its own download, plus a manifest carrying the
+       reassembly commands. Safari takes the parts route; every part
+       is a size Safari saves reliably. Small takes keep the plain
+       one-click link. */
+
+    var PART_SIZE = 256 * 1024 * 1024;
+    var LARGE_BLOB_BYTES = 256 * 1024 * 1024;
+
+    function planParts(size, partSize) {
+      var parts = [];
+      for (var start = 0; start < size; start += partSize) {
+        var end = Math.min(size, start + partSize);
+        parts.push({ start: start, end: end, size: end - start });
+      }
+      return parts;
+    }
+    function partFileName(base, ext, idx, count) {
+      var w = Math.max(2, String(count).length);
+      var n = String(idx + 1);
+      while (n.length < w) n = "0" + n;
+      return base + ".part" + n + "of" + count + "." + ext;
+    }
+    function manifestText(base, ext, totalSize, parts) {
+      var names = parts.map(function (p, i) { return partFileName(base, ext, i, parts.length); });
+      var lines = [
+        "IEC Podcast Mixer — large take download manifest",
+        "",
+        "Original file: " + base + "." + ext,
+        "Total size: " + totalSize + " bytes (" + fmtBytes(totalSize) + ")",
+        "Parts: " + parts.length + " (download every part below, plus this manifest)",
+        ""
+      ];
+      parts.forEach(function (p, i) { lines.push("  " + names[i] + "  (" + p.size + " bytes)"); });
+      lines.push(
+        "",
+        "Reassemble (run in the folder holding the parts):",
+        "  Mac Terminal:",
+        "    cat " + base + ".part*of" + parts.length + "." + ext + " > " + base + "." + ext,
+        "  Windows Command Prompt:",
+        "    copy /b " + names.join("+") + " " + base + "." + ext,
+        "",
+        "Verify: the reassembled file must be exactly " + totalSize + " bytes."
+      );
+      return lines.join("\n") + "\n";
+    }
+    /* Streamed save via the File System Access API: the blob is piped
+       to disk chunk by chunk, so a multi-GB take saves as ONE file
+       without the browser's download manager ever holding it whole. */
+    function saveBlobStreamed(blob, suggestedName, onProgress) {
+      return window.showSaveFilePicker({ suggestedName: suggestedName }).then(function (handle) {
+        return handle.createWritable();
+      }).then(function (writable) {
+        var reader = blob.stream().getReader();
+        var written = 0;
+        function pump() {
+          return reader.read().then(function (r) {
+            if (r.done) return writable.close();
+            written += r.value.byteLength;
+            if (onProgress) onProgress(written, blob.size);
+            return writable.write(r.value).then(pump);
+          });
+        }
+        return pump();
+      });
+    }
+
+    /* QuickTime-style clock for take players: elapsed counting up
+       every second next to the total. MediaRecorder files carry no
+       duration metadata, so el.duration starts as Infinity and the
+       native controls show no total and cannot seek. One forced seek
+       to a huge time makes the browser scan the file and report the
+       real duration; then we rewind. The readout falls back to the
+       mixer's own measured take length until (or unless) the media
+       duration resolves, so the display is correct either way. */
+    function fmtClock(sec) {
+      if (!isFinite(sec) || sec < 0) sec = 0;
+      sec = Math.floor(sec);
+      var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+      function p(n) { return (n < 10 ? "0" : "") + n; }
+      return h > 0 ? h + ":" + p(m) + ":" + p(s) : m + ":" + p(s);
+    }
+    function wirePlayerClock(el, knownDur, readout) {
+      var timer = null, fixTried = false;
+      function total() { return (isFinite(el.duration) && el.duration > 0) ? el.duration : knownDur; }
+      function render() { readout.textContent = fmtClock(el.currentTime || 0) + " / " + fmtClock(total()); }
+      function startTimer() { if (!timer) timer = setInterval(render, 250); }
+      function stopTimer() { if (timer) { clearInterval(timer); timer = null; } render(); }
+      function fixDuration() {
+        if (fixTried || isFinite(el.duration)) { render(); return; }
+        fixTried = true;
+        var settled = false;
+        function done() {
+          if (settled || !isFinite(el.duration)) return;
+          settled = true;
+          el.removeEventListener("durationchange", done);
+          el.removeEventListener("timeupdate", done);
+          try { el.currentTime = 0; } catch (e) {}
+          render();
+        }
+        el.addEventListener("durationchange", done);
+        el.addEventListener("timeupdate", done);
+        try { el.currentTime = 1e101; } catch (e) {}
+        /* If this browser never resolves the duration, rewind anyway —
+           the readout keeps using the measured take length. */
+        setTimeout(function () {
+          if (settled) return;
+          settled = true;
+          el.removeEventListener("durationchange", done);
+          el.removeEventListener("timeupdate", done);
+          if (el.paused) { try { el.currentTime = 0; } catch (e) {} }
+          render();
+        }, 3000);
+      }
+      el.addEventListener("loadedmetadata", function () { fixDuration(); render(); });
+      el.addEventListener("durationchange", render);
+      el.addEventListener("timeupdate", render);
+      el.addEventListener("seeked", render);
+      el.addEventListener("play", function () { startTimer(); render(); });
+      el.addEventListener("pause", stopTimer);
+      el.addEventListener("ended", stopTimer);
+      render();
+    }
+
+    function buildTakeRow(item, blob, dur, takeNum) {
+      var ext = item.kind === "video"
+        ? (item.mime.indexOf("mp4") >= 0 ? "mp4" : "webm")
+        : (item.mime.indexOf("mp4") >= 0 ? "m4a" : (item.mime.indexOf("ogg") >= 0 ? "ogg" : "webm"));
+      var base = "take-" + takeNum + "-" + item.label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      var url = URL.createObjectURL(blob);
+      var row = document.createElement("div");
+      row.className = "take";
+      var meta = document.createElement("div");
+      meta.className = "meta";
+      meta.innerHTML = "<b></b><span>" + fmtTime(dur) + " · " + fmtBytes(blob.size) + "</span>";
+      meta.querySelector("b").textContent = item.label;
+      row.appendChild(meta);
+      var el;
+      if (item.kind === "video") {
+        el = document.createElement("video");
+        el.playsInline = true;
+      } else {
+        el = document.createElement("audio");
+      }
+      el.controls = true; el.src = url; el.preload = "metadata";
+      row.appendChild(el);
+      var clock = document.createElement("span");
+      clock.className = "clock";
+      clock.setAttribute("aria-label", "Playback time");
+      row.appendChild(clock);
+      wirePlayerClock(el, dur, clock);
+
+      var dlBox = document.createElement("div");
+      dlBox.className = "dl-box";
+      if (blob.size <= LARGE_BLOB_BYTES) {
+        var dl = document.createElement("a");
+        dl.className = "btn small"; dl.href = url;
+        dl.download = base + "." + ext;
+        dl.textContent = "Download";
+        dl.style.textDecoration = "none";
+        dlBox.appendChild(dl);
+      } else {
+        var parts = planParts(blob.size, PART_SIZE);
+        var note = document.createElement("p");
+        note.className = "dl-note";
+        note.textContent = "Large file (" + fmtBytes(blob.size) + "): browsers can't save it in one piece reliably, so it downloads in " + parts.length + " parts of " + fmtBytes(PART_SIZE) + ". Save every part plus the manifest, then reassemble — the commands are in the manifest.";
+        dlBox.appendChild(note);
+        var btnRow = document.createElement("div");
+        btnRow.className = "btn-row";
+        if (window.showSaveFilePicker) {
+          var saveBtn = document.createElement("button");
+          saveBtn.className = "btn small primary"; saveBtn.type = "button";
+          saveBtn.textContent = "Save as one file";
+          saveBtn.addEventListener("click", function () {
+            saveBtn.disabled = true;
+            saveBtn.textContent = "Saving… 0%";
+            saveBlobStreamed(blob, base + "." + ext, function (w, t) {
+              saveBtn.textContent = "Saving… " + Math.floor(w / t * 100) + "%";
+            }).then(function () {
+              saveBtn.textContent = "Saved ✓";
+              setTimeout(function () { saveBtn.disabled = false; saveBtn.textContent = "Save as one file"; }, 3000);
+            }).catch(function (err) {
+              saveBtn.disabled = false;
+              saveBtn.textContent = "Save as one file";
+              if (!err || err.name !== "AbortError") {
+                showNotice("<strong>The one-file save didn't finish.</strong> Use the parts below instead — every part is a size this browser saves reliably.");
+              }
+            });
+          });
+          btnRow.appendChild(saveBtn);
+        }
+        var allBtn = document.createElement("button");
+        allBtn.className = "btn small"; allBtn.type = "button";
+        allBtn.textContent = "Download all parts";
+        btnRow.appendChild(allBtn);
+        dlBox.appendChild(btnRow);
+        var partsBox = document.createElement("div");
+        partsBox.className = "dl-parts";
+        var partLinks = [];
+        parts.forEach(function (p, i) {
+          var purl = URL.createObjectURL(blob.slice(p.start, p.end, blob.type));
+          var a = document.createElement("a");
+          a.className = "btn small"; a.href = purl;
+          a.download = partFileName(base, ext, i, parts.length);
+          a.textContent = "Part " + (i + 1) + " · " + fmtBytes(p.size);
+          a.style.textDecoration = "none";
+          partsBox.appendChild(a);
+          partLinks.push(a);
+        });
+        var manBlob = new Blob([manifestText(base, ext, blob.size, parts)], { type: "text/plain" });
+        var man = document.createElement("a");
+        man.className = "btn small"; man.href = URL.createObjectURL(manBlob);
+        man.download = base + ".parts-manifest.txt";
+        man.textContent = "Manifest + how to reassemble";
+        man.style.textDecoration = "none";
+        partsBox.appendChild(man);
+        dlBox.appendChild(partsBox);
+        allBtn.addEventListener("click", function () {
+          partLinks.concat([man]).forEach(function (a, i) {
+            setTimeout(function () { a.click(); }, i * 600);
+          });
+          showNotice("<strong>Downloading " + parts.length + " parts + manifest.</strong> If the browser asks about multiple downloads, allow them. Reassembly commands are in the manifest.");
+        });
+      }
+      row.appendChild(dlBox);
+      return row;
+    }
+
     function finishTake() {
       var items = recSet; recSet = null;
       if (stopSafetyTimer) { clearTimeout(stopSafetyTimer); stopSafetyTimer = null; }
@@ -1465,34 +1708,7 @@
           group.appendChild(erow);
           return;
         }
-        var url = URL.createObjectURL(blob);
-        var ext = item.kind === "video"
-          ? (item.mime.indexOf("mp4") >= 0 ? "mp4" : "webm")
-          : (item.mime.indexOf("mp4") >= 0 ? "m4a" : (item.mime.indexOf("ogg") >= 0 ? "ogg" : "webm"));
-        var kb = Math.max(1, Math.round(blob.size / 1024));
-        var row = document.createElement("div");
-        row.className = "take";
-        var meta = document.createElement("div");
-        meta.className = "meta";
-        meta.innerHTML = "<b></b><span>" + fmtTime(dur) + " · " + kb + " KB</span>";
-        meta.querySelector("b").textContent = item.label;
-        row.appendChild(meta);
-        if (item.kind === "video") {
-          var vid = document.createElement("video");
-          vid.controls = true; vid.src = url; vid.preload = "metadata"; vid.playsInline = true;
-          row.appendChild(vid);
-        } else {
-          var audio = document.createElement("audio");
-          audio.controls = true; audio.src = url; audio.preload = "metadata";
-          row.appendChild(audio);
-        }
-        var dl = document.createElement("a");
-        dl.className = "btn small"; dl.href = url;
-        dl.download = "take-" + takeCount + "-" + item.label.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "." + ext;
-        dl.textContent = "Download";
-        dl.style.textDecoration = "none";
-        row.appendChild(dl);
-        group.appendChild(row);
+        group.appendChild(buildTakeRow(item, blob, dur, takeCount));
       });
       if (anyEmpty) showNotice("<strong>One track recorded no data</strong> and is marked in the take list. The other tracks are intact — download them before closing this tab.");
       wrap.appendChild(group);
@@ -1832,10 +2048,10 @@
       drawMeter(masterCh.meterL, ml.peak, masterCh.peakHoldL, now < masterCh.clipUntil);
       drawMeter(masterCh.meterR, mr.peak, masterCh.peakHoldR, now < masterCh.clipUntil);
       if (masterCh.clipEl) masterCh.clipEl.className = "clip" + (now < masterCh.clipUntil ? " hot" : "");
-      /* scope: scrolling waveform of program bus */
-      master.aL.getFloatTimeDomainData(scopeData);
-      var step = Math.floor(scopeData.length / 48);
-      for (var i = 0; i < scopeData.length; i += step) scopeBuf.push(scopeData[i]);
+      /* scope: scrolling waveform of program bus (L+R averaged, so a
+         hard-panned signal still draws) */
+      var step = Math.floor(lb.length / 48);
+      for (var i = 0; i < lb.length; i += step) scopeBuf.push((lb[i] + rb[i]) / 2);
       while (scopeBuf.length > scope.width) scopeBuf.shift();
       var W = scope.width, H = scope.height;
       sctx.clearRect(0, 0, W, H);

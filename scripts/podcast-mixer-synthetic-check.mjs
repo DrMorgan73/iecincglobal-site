@@ -1565,6 +1565,159 @@ try {
   await sleep(600);
   check("audit: live recording size shown in rec state", /\d+(\.\d+)?\s*(KB|MB|GB)/.test(sizeState), sizeState);
 
+  // ===== 23. Large-take download + playback clock (2026-11-28 fixes) =====
+  // Safari cancels single-object-URL downloads of multi-GB takes, and
+  // MediaRecorder files report duration=Infinity so native players show
+  // no running time. These checks prove the parts/streamed download
+  // routes and the QuickTime-style clock against the real page code.
+  const planRes = await ev(() => {
+    const total = 4477466000; // the real Take 2 Program video size
+    const parts = window.planParts(total, window.PART_SIZE);
+    let sum = 0, contiguous = true;
+    parts.forEach((p, i) => { sum += p.size; if (i && p.start !== parts[i - 1].end) contiguous = false; });
+    return {
+      count: parts.length, sum, contiguous,
+      first: parts[0].size, last: parts[parts.length - 1].size,
+      name0: window.partFileName("take-2-program-video", "mp4", 0, parts.length),
+      nameLast: window.partFileName("take-2-program-video", "mp4", parts.length - 1, parts.length),
+      man: window.manifestText("take-2-program-video", "mp4", total, parts),
+      fc: [window.fmtClock(0), window.fmtClock(65), window.fmtClock(3692), window.fmtClock(Infinity)],
+    };
+  });
+  check("download: 4.48GB take plans into 17 contiguous 256MB parts summing exactly",
+    planRes.count === 17 && planRes.sum === 4477466000 && planRes.contiguous && planRes.first === 268435456 && planRes.last === 182498704,
+    JSON.stringify({ count: planRes.count, sum: planRes.sum, last: planRes.last }));
+  check("download: part names + manifest carry reassembly commands and exact byte total",
+    planRes.name0 === "take-2-program-video.part01of17.mp4" && planRes.nameLast === "take-2-program-video.part17of17.mp4" &&
+    planRes.man.includes("take-2-program-video.mp4") && planRes.man.includes("4477466000 bytes") &&
+    planRes.man.includes("cat take-2-program-video.part*of17.mp4 > take-2-program-video.mp4") &&
+    planRes.man.includes("take-2-program-video.part17of17.mp4"),
+    planRes.name0 + " | " + planRes.nameLast);
+  check("clock: fmtClock renders QuickTime-style m:ss and h:mm:ss, Infinity-safe",
+    planRes.fc[0] === "0:00" && planRes.fc[1] === "1:05" && planRes.fc[2] === "1:01:32" && planRes.fc[3] === "0:00",
+    planRes.fc.join(" | "));
+
+  const sliceRes = await ev(async () => {
+    // 280MB patterned blob: 1MB chunks, chunk i filled with byte (i % 251)
+    const CH = 1024 * 1024, N = 280;
+    const chunks = [];
+    for (let i = 0; i < N; i++) chunks.push(new Uint8Array(CH).fill(i % 251));
+    const blob = new Blob(chunks, { type: "video/mp4" });
+    const parts = window.planParts(blob.size, window.PART_SIZE);
+    let sum = 0; parts.forEach(p => { sum += p.size; });
+    async function winOk(off) {
+      const buf = new Uint8Array(await blob.slice(off, off + 4096).arrayBuffer());
+      for (let j = 0; j < buf.length; j++) {
+        if (buf[j] !== (Math.floor((off + j) / CH) % 251)) return false;
+      }
+      return true;
+    }
+    const boundary = window.PART_SIZE;
+    return {
+      size: blob.size, parts: parts.length, sum,
+      head: await winOk(0), before: await winOk(boundary - 2048),
+      after: await winOk(boundary), tail: await winOk(blob.size - 4096),
+      part2: parts[1] ? parts[1].size : 0,
+    };
+  });
+  check("download: 280MB blob slices into 2 parts, sampled bytes identical across the boundary",
+    sliceRes.parts === 2 && sliceRes.sum === sliceRes.size && sliceRes.head && sliceRes.before && sliceRes.after && sliceRes.tail,
+    JSON.stringify(sliceRes));
+
+  const bigRow = await ev(async () => {
+    const savedLarge = window.LARGE_BLOB_BYTES, savedPart = window.PART_SIZE;
+    const savedPicker = window.showSaveFilePicker;
+    window.LARGE_BLOB_BYTES = 1024;            // force the large-file UI
+    window.PART_SIZE = 2 * 1024 * 1024;        // 5MB blob -> 3 parts
+    const collected = { bytes: 0, first: null, last: null, closed: false };
+    window.showSaveFilePicker = async () => ({
+      createWritable: async () => ({
+        write: async (chunk) => {
+          if (collected.first === null) collected.first = chunk[0];
+          collected.last = chunk[chunk.byteLength - 1];
+          collected.bytes += chunk.byteLength;
+        },
+        close: async () => { collected.closed = true; },
+      }),
+    });
+    try {
+      const CH = 1024 * 1024;
+      const chunks = [];
+      for (let i = 0; i < 5; i++) chunks.push(new Uint8Array(CH).fill(i % 251));
+      const blob = new Blob(chunks, { type: "video/mp4" });
+      const row = window.buildTakeRow({ label: "Program video", kind: "video", mime: "video/mp4" }, blob, 3692, 99);
+      document.getElementById("takes").appendChild(row);
+      const partLinks = [...row.querySelectorAll(".dl-parts a[download]")].map(a => a.download);
+      const note = row.querySelector(".dl-note")?.textContent || "";
+      const saveBtn = [...row.querySelectorAll("button")].find(b => /Save as one file/.test(b.textContent));
+      if (saveBtn) saveBtn.click();
+      const t0 = Date.now();
+      while (!collected.closed && Date.now() - t0 < 8000) await new Promise(r => setTimeout(r, 150));
+      return { partLinks, note, hasSave: !!saveBtn, collected, blobSize: blob.size };
+    } finally {
+      window.LARGE_BLOB_BYTES = savedLarge; window.PART_SIZE = savedPart;
+      window.showSaveFilePicker = savedPicker;
+    }
+  });
+  check("download: large take row renders 3 named part links + manifest + honest note",
+    bigRow.partLinks.length === 4 &&
+    bigRow.partLinks[0] === "take-99-program-video.part01of3.mp4" &&
+    bigRow.partLinks[2] === "take-99-program-video.part03of3.mp4" &&
+    bigRow.partLinks[3] === "take-99-program-video.parts-manifest.txt" &&
+    /parts of/.test(bigRow.note),
+    bigRow.partLinks.join(", "));
+  check("download: streamed one-file save pipes the whole blob to the picked file",
+    bigRow.hasSave && bigRow.collected.closed && bigRow.collected.bytes === bigRow.blobSize &&
+    bigRow.collected.first === 0 && bigRow.collected.last === 4,
+    JSON.stringify(bigRow.collected) + " size=" + bigRow.blobSize);
+
+  const clockRes = await ev(async () => {
+    // A real MediaRecorder WebM: duration starts as Infinity — the exact
+    // defect behind "playback doesn't show the running time".
+    const ac = new AudioContext();
+    const dest = ac.createMediaStreamDestination();
+    const osc = ac.createOscillator(); osc.frequency.value = 440;
+    const g = ac.createGain(); g.gain.value = 0.2;
+    osc.connect(g); g.connect(dest); osc.start();
+    const rec = new MediaRecorder(dest.stream, { mimeType: "audio/webm;codecs=opus" });
+    const chunks = [];
+    rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    const stopped = new Promise(r => rec.onstop = r);
+    rec.start(250);
+    await new Promise(r => setTimeout(r, 2200));
+    rec.stop(); await stopped; osc.stop();
+    const blob = new Blob(chunks, { type: "audio/webm" });
+    const row = window.buildTakeRow({ label: "Clock Test", kind: "audio", mime: "audio/webm" }, blob, 2.2, 98);
+    document.getElementById("takes").appendChild(row);
+    const el = row.querySelector("audio");
+    const clock = row.querySelector(".clock");
+    const t0 = Date.now();
+    while (!isFinite(el.duration) && Date.now() - t0 < 6000) await new Promise(r => setTimeout(r, 150));
+    const durAfter = el.duration;
+    const clockBefore = clock.textContent;
+    el.muted = true;
+    await el.play().catch(() => {});
+    await new Promise(r => setTimeout(r, 1300));
+    const clockDuring = clock.textContent;
+    const ctDuring = el.currentTime;
+    el.pause();
+    const small = window.buildTakeRow({ label: "Master mix", kind: "audio", mime: "audio/webm" }, new Blob(["x".repeat(10240)], { type: "audio/webm" }), 5, 97);
+    const smallDl = small.querySelector("a[download]")?.download || "";
+    const smallClock = !!small.querySelector(".clock");
+    return { durAfter, clockBefore, clockDuring, ctDuring, smallDl, smallClock };
+  });
+  const elapsedOf = (s) => { const m = /^(\d+):(\d{2})(?::(\d{2}))? \//.exec(s || ""); return m ? (+m[1]) * (m[3] ? 3600 : 60) + (+m[2]) * (m[3] ? 60 : 1) + (+(m[3] || 0)) : -1; };
+  check("clock: Infinity-duration recording resolves to a real duration and shows elapsed/total",
+    isFinite(clockRes.durAfter) && clockRes.durAfter > 1.5 && clockRes.durAfter < 4.5 &&
+    /^0:00 \/ 0:0[23]$/.test(clockRes.clockBefore),
+    `dur=${clockRes.durAfter} before="${clockRes.clockBefore}"`);
+  check("clock: elapsed time ticks up during playback like QuickTime",
+    elapsedOf(clockRes.clockDuring) >= 1 && clockRes.ctDuring > 0.8,
+    `during="${clockRes.clockDuring}" ct=${clockRes.ctDuring.toFixed(2)}`);
+  check("download: small take keeps the plain one-click link (refactor guard)",
+    clockRes.smallDl === "take-97-master-mix.webm" && clockRes.smallClock === true,
+    clockRes.smallDl);
+
   check("no console/page errors across full run", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));
 } catch (err) {
   check("test harness completed without exception", false, err.message);
