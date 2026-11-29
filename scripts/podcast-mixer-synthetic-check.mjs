@@ -458,6 +458,42 @@ async function analyzeAudio(url) {
     };
   }, url);
 }
+/* Page-generic helpers for the disk-recording section (25), which runs
+   on dedicated pages so backend stubs never touch the main page. */
+async function analyzeAudioOn(pg, url) {
+  return pg.evaluate(async (u) => {
+    const buf = await window.__probe.decode(u);
+    const P = window.__probe;
+    return { dur: buf.duration, rms0: P.rms(buf, 0), g300: P.goertzel(buf, 300), g520: P.goertzel(buf, 520) };
+  }, url);
+}
+async function enableMicOn(pg, stripIdx, deviceId) {
+  await pg.evaluate((i, d) => {
+    const sel = document.querySelectorAll(".strip")[i].querySelector('select[aria-label="Microphone device"]');
+    sel.value = d; sel.dispatchEvent(new Event("change", { bubbles: true }));
+    [...document.querySelectorAll(".strip")[i].querySelectorAll("button")].find(b => b.textContent.includes("Enable Mic")).click();
+  }, stripIdx, deviceId);
+  await sleep(700);
+}
+async function recordOnPage(pg, seconds) {
+  const before = await pg.evaluate(() => document.querySelectorAll("#takes .take-group").length);
+  await pg.evaluate(() => document.getElementById("recBtn").click());
+  await sleep(400);
+  await sleep(seconds * 1000);
+  await pg.evaluate(() => document.getElementById("recBtn").click());
+  for (let i = 0; i < 40; i++) {
+    if (await pg.evaluate(() => document.querySelectorAll("#takes .take-group").length) > before) break;
+    await sleep(300);
+  }
+  return pg.evaluate(() => {
+    const g = document.querySelectorAll("#takes .take-group");
+    const last = g[g.length - 1];
+    return {
+      id: last.getAttribute("data-take-id"),
+      rows: [...last.querySelectorAll(".take")].map(r => ({ label: r.querySelector(".meta b").textContent, url: r.querySelector("a")?.href })),
+    };
+  });
+}
 
 try {
   // ===== 0. Load + enumeration =====
@@ -735,6 +771,10 @@ try {
   });
   await page3.goto("http://127.0.0.1:8931/desk/podcast-mixer.html", { waitUntil: "networkidle0" });
   await sleep(600);
+  // Takes persist on disk across pages of this origin (2026-11-29 disk
+  // recording): wait for the stored-take load, then count from there.
+  await page3.evaluate(() => window.takesLoaded);
+  const groups3Base = await page3.evaluate(() => document.querySelectorAll("#takes .take-group").length);
   const dupMicOpts = await page3.evaluate(() => [...document.querySelectorAll(".strip select")].filter(s => s.getAttribute("aria-label") === "Microphone device").map(s => [...s.options].map(o => ({ v: o.value, t: o.textContent }))));
   check("duplicate mic labels numbered Microphone One/Two in enumeration order", dupMicOpts[0].length === 3 && dupMicOpts[0][1].t === "USB PnP Audio Device — Microphone One" && dupMicOpts[0][2].t === "USB PnP Audio Device — Microphone Two" && dupMicOpts[0][1].v === "mic-a" && dupMicOpts[0][2].v === "mic-b", JSON.stringify(dupMicOpts[0]));
   const dupCamOpts = await page3.evaluate(() => [...document.querySelectorAll("#camList .cam-card select")].map(s => [...s.options].map(o => o.textContent)));
@@ -756,7 +796,7 @@ try {
   await page3.evaluate(() => document.getElementById("recBtn").click());
   await sleep(3000);
   await page3.evaluate(() => document.getElementById("recBtn").click());
-  for (let i = 0; i < 40; i++) { if (await page3.evaluate(() => document.querySelectorAll("#takes .take-group").length) > 0) break; await sleep(300); }
+  for (let i = 0; i < 40; i++) { if (await page3.evaluate(() => document.querySelectorAll("#takes .take-group").length) > groups3Base) break; await sleep(300); }
   const dupTakes = await page3.evaluate(() => {
     const g = document.querySelectorAll("#takes .take-group");
     const last = g[g.length - 1];
@@ -859,6 +899,8 @@ try {
   await page5.evaluateOnNewDocument(INJECT);
   await page5.goto("http://127.0.0.1:8931/desk/podcast-mixer.html", { waitUntil: "networkidle0" });
   await sleep(600);
+  await page5.evaluate(() => window.takesLoaded);
+  const groups5Base = await page5.evaluate(() => document.querySelectorAll("#takes .take-group").length);
   const aggOpt = await page5.evaluate(() => {
     const sel = document.querySelectorAll(".strip")[0].querySelector('select[aria-label="Microphone device"]');
     return [...sel.options].map(o => ({ v: o.value, t: o.textContent }));
@@ -883,7 +925,7 @@ try {
   await page5.evaluate(() => document.getElementById("recBtn").click());
   await sleep(3000);
   await page5.evaluate(() => document.getElementById("recBtn").click());
-  for (let i = 0; i < 40; i++) { if (await page5.evaluate(() => document.querySelectorAll("#takes .take-group").length) > 0) break; await sleep(300); }
+  for (let i = 0; i < 40; i++) { if (await page5.evaluate(() => document.querySelectorAll("#takes .take-group").length) > groups5Base) break; await sleep(300); }
   const aggTakes = await page5.evaluate(() => {
     const g = document.querySelectorAll("#takes .take-group");
     const last = g[g.length - 1];
@@ -1027,6 +1069,8 @@ try {
   await page6.evaluateOnNewDocument(WIRELESS_STUB);
   await page6.goto("http://127.0.0.1:8931/desk/podcast-mixer.html", { waitUntil: "networkidle0" });
   await sleep(600);
+  await page6.evaluate(() => window.takesLoaded);
+  const groups6Base = await page6.evaluate(() => document.querySelectorAll("#takes .take-group").length);
   const wCards = await page6.evaluate(() => [...document.querySelectorAll("#wirelessList .cam-card")].map((card) => ({
     code: card.querySelector('[data-role="code"]').textContent,
     status: card.querySelector('[data-role="status"]').textContent,
@@ -1087,7 +1131,7 @@ try {
   await page6.evaluate(() => document.getElementById("recBtn").click());
   await sleep(2600);
   await page6.evaluate(() => document.getElementById("recBtn").click());
-  for (let i = 0; i < 40; i++) { if (await page6.evaluate(() => document.querySelectorAll("#takes .take-group").length) > 0) break; await sleep(300); }
+  for (let i = 0; i < 40; i++) { if (await page6.evaluate(() => document.querySelectorAll("#takes .take-group").length) > groups6Base) break; await sleep(300); }
   const wTake = await page6.evaluate(async () => {
     const g = document.querySelectorAll("#takes .take-group");
     const last = g[g.length - 1];
@@ -1359,7 +1403,7 @@ try {
   check("audit: recorded program video is 1920x1080", swEarly.w === 1920 && swEarly.h === 1080, `${swEarly.w}x${swEarly.h}`);
   // 22b. File extension matches the actual recorded mime
   const extCheck = await ev(async (u) => {
-    const row = [...document.querySelectorAll("#takes .take")].find(r => r.querySelector("video"));
+    const row = [...document.querySelectorAll("#takes .take")].find(r => r.querySelector("video") && r.querySelector("a") && r.querySelector("a").href === u);
     const blob = await (await fetch(u)).blob();
     return { type: blob.type, name: row.querySelector("a").download };
   }, swUrl);
@@ -1542,13 +1586,19 @@ try {
   await page10.evaluateOnNewDocument(INJECT);
   await page10.goto("http://127.0.0.1:8931/desk/podcast-mixer.html", { waitUntil: "networkidle0" });
   await sleep(600);
+  await page10.evaluate(() => window.takesLoaded);
+  const groups10Base = await page10.evaluate(() => document.querySelectorAll("#takes .take-group").length);
   await page10.evaluate(() => document.getElementById("recBtn").click());
   await sleep(600);
   const ncNotice = await page10.evaluate(() => document.getElementById("notice").textContent);
   await sleep(1600);
   await page10.evaluate(() => document.getElementById("recBtn").click());
-  for (let i = 0; i < 30; i++) { if (await page10.evaluate(() => document.querySelectorAll("#takes .take-group").length) > 0) break; await sleep(300); }
-  const ncRows = await page10.evaluate(() => [...document.querySelectorAll("#takes .take")].map(r => r.querySelector(".meta b").textContent));
+  for (let i = 0; i < 30; i++) { if (await page10.evaluate(() => document.querySelectorAll("#takes .take-group").length) > groups10Base) break; await sleep(300); }
+  const ncRows = await page10.evaluate(() => {
+    const g = document.querySelectorAll("#takes .take-group");
+    const last = g[g.length - 1];
+    return [...last.querySelectorAll(".take")].map(r => r.querySelector(".meta b").textContent);
+  });
   check("audit: no camera at record start — honest audio-only notice, take completes", /audio only/i.test(ncNotice) && ncRows.includes("Master mix") && !ncRows.includes("Program video") && errs10.length === 0, `notice=${ncNotice.slice(0, 70)} rows=${ncRows.join(",")}`);
   await page10.close();
 
@@ -1570,6 +1620,8 @@ try {
   });
   await page11.goto("http://127.0.0.1:8931/desk/podcast-mixer.html", { waitUntil: "networkidle0" });
   await sleep(600);
+  await page11.evaluate(() => window.takesLoaded);
+  const groups11Base = await page11.evaluate(() => document.querySelectorAll("#takes .take-group").length);
   await page11.evaluate(() => {
     const sel = document.querySelectorAll("#camList .cam-card select")[0];
     sel.value = "cam-a"; sel.dispatchEvent(new Event("change", { bubbles: true }));
@@ -1580,8 +1632,12 @@ try {
   await sleep(2200);
   await page11.evaluate(() => document.getElementById("recBtn").click());
   let flakyDone = false;
-  for (let i = 0; i < 30; i++) { if (await page11.evaluate(() => document.querySelectorAll("#takes .take-group").length) > 0) { flakyDone = true; break; } await sleep(300); }
-  const flakyRows = flakyDone ? await page11.evaluate(() => [...document.querySelectorAll("#takes .take")].map(r => r.querySelector(".meta b").textContent)) : [];
+  for (let i = 0; i < 30; i++) { if (await page11.evaluate(() => document.querySelectorAll("#takes .take-group").length) > groups11Base) { flakyDone = true; break; } await sleep(300); }
+  const flakyRows = flakyDone ? await page11.evaluate(() => {
+    const g = document.querySelectorAll("#takes .take-group");
+    const last = g[g.length - 1];
+    return [...last.querySelectorAll(".take")].map(r => r.querySelector(".meta b").textContent);
+  }) : [];
   check("audit: video recorder start failure — audio take still completes, no crash/hang", flakyDone && flakyRows.includes("Master mix") && !flakyRows.includes("Program video") && errs11.length === 0, `done=${flakyDone} rows=${flakyRows.join(",")} errs=${errs11.join("|").slice(0, 80)}`);
   await page11.close();
 
@@ -1903,6 +1959,273 @@ try {
   }));
   check("media: unsupported file rejected with honest notice, bin unchanged",
     rejState.rows === 2 && /Not added/.test(rejState.notice), JSON.stringify(rejState).slice(0, 160));
+
+  // ===== 25. DISK RECORDING (DrMorgan 2026-11-29: "Cannot record in
+  // the memory. It has to record in a hard drive."): chunks stream to
+  // disk as they arrive (no RAM accumulation), a reload mid-take
+  // recovers the partial take, no disk sink = recording refuses,
+  // finished takes read back from disk and survive reloads, delete
+  // removes the disk file, record-to-file streams into the picked
+  // file, and both fallback backends (IndexedDB, OPFS sync worker
+  // for Safari < 26) really record. =====
+
+  // 25a. Chunks land on disk DURING recording; nothing accumulates in RAM
+  const page13 = await browser.newPage();
+  const errs13 = [];
+  page13.on("pageerror", (e) => errs13.push(e.message));
+  await page13.evaluateOnNewDocument(INJECT);
+  await page13.goto("http://127.0.0.1:8931/desk/podcast-mixer.html", { waitUntil: "networkidle0" });
+  await sleep(600);
+  await page13.evaluate(() => window.takesLoaded);
+  const backend13 = await page13.evaluate(() => window.takeStoreBackend);
+  const diskStatus13 = await page13.evaluate(() => document.getElementById("diskStatus").textContent);
+  await enableMicOn(page13, 0, "mic-a");
+  await page13.evaluate(() => document.getElementById("recBtn").click());
+  let midDisk = null;
+  for (let i = 0; i < 30; i++) {
+    midDisk = await page13.evaluate(() => {
+      if (!window.recSet) return null;
+      const master = window.recSet.find(x => x.key === "master");
+      return {
+        disk: master && master.sink ? master.sink.bytesWritten : 0,
+        queued: master && master.sink ? master.sink.bytesQueued : 0,
+        hasChunks: window.recSet.some(x => "chunks" in x),
+        state: document.getElementById("recState").textContent,
+      };
+    });
+    if (midDisk && midDisk.disk > 0) break;
+    await sleep(300);
+  }
+  check("disk: chunks written to hard drive DURING recording (not held in RAM)",
+    !!midDisk && midDisk.disk > 0 && midDisk.hasChunks === false && /written to disk/.test(midDisk.state) &&
+    ["opfs", "opfs-sync", "idb"].includes(backend13) && /disk/.test(diskStatus13),
+    `backend=${backend13} diskBytes=${midDisk && midDisk.disk} state="${midDisk && midDisk.state}" status="${diskStatus13.slice(0, 60)}"`);
+  await sleep(1500);
+  const groups13Base = await page13.evaluate(() => document.querySelectorAll("#takes .take-group").length);
+  await page13.evaluate(() => document.getElementById("recBtn").click());
+  for (let i = 0; i < 40; i++) { if (await page13.evaluate(() => document.querySelectorAll("#takes .take-group").length) > groups13Base) break; await sleep(300); }
+  const readback13 = await page13.evaluate(async () => {
+    const metas = await window.listStoredTakes();
+    const m = metas[metas.length - 1];
+    const f = await window.readStoredTrack(m.id, "master");
+    const url = URL.createObjectURL(f);
+    const buf = await window.__probe.decode(url);
+    return { id: m.id, backend: m.backend, state: m.state, fileSize: f.size, metaBytes: m.tracks.find(t => t.key === "master").bytes, g300: window.__probe.goertzel(buf, 300), dur: buf.duration };
+  });
+  check("disk: finished take reads back from disk (size matches meta, audio decodes)",
+    readback13.state === "finished" && readback13.fileSize > 0 && readback13.fileSize === readback13.metaBytes && readback13.g300 > 0.004 && errs13.length === 0,
+    JSON.stringify(readback13) + ` errs=${errs13.length}`);
+  await page13.close();
+
+  // 25b. Reload mid-take: the partial take is recovered from disk
+  const page14 = await browser.newPage();
+  const errs14 = [];
+  page14.on("pageerror", (e) => errs14.push(e.message));
+  page14.on("dialog", (d) => d.accept()); // beforeunload guard: accept = leave
+  await page14.evaluateOnNewDocument(INJECT);
+  await page14.goto("http://127.0.0.1:8931/desk/podcast-mixer.html", { waitUntil: "networkidle0" });
+  await sleep(600);
+  await page14.evaluate(() => window.takesLoaded);
+  const groups14Base = await page14.evaluate(() => document.querySelectorAll("#takes .take-group").length);
+  await enableMicOn(page14, 0, "mic-a");
+  await page14.evaluate(() => document.getElementById("recBtn").click());
+  await sleep(3600); // past the first 2s disk commit
+  await page14.reload({ waitUntil: "networkidle0" }); // NO stop — simulates crash/reload
+  await sleep(600);
+  await page14.evaluate(() => window.takesLoaded);
+  const recovered14 = await page14.evaluate(() => {
+    const g = document.querySelectorAll("#takes .take-group");
+    const last = g[g.length - 1];
+    return {
+      count: g.length,
+      badge: !!last.querySelector(".badge-recovered"),
+      rows: [...last.querySelectorAll(".take")].map(r => ({ label: r.querySelector(".meta b").textContent, url: r.querySelector("a")?.href })),
+      notice: document.getElementById("notice").textContent,
+    };
+  });
+  const recMaster14 = recovered14.rows.find(r => r.label === "Master mix");
+  const recAudio14 = recMaster14 ? await analyzeAudioOn(page14, recMaster14.url) : null;
+  check("disk: reload mid-take recovers the partial take from disk (badge + playable audio)",
+    recovered14.count === groups14Base + 1 && recovered14.badge === true && !!recAudio14 && recAudio14.dur > 0.5 && recAudio14.g300 > 0.004 && /recovered/i.test(recovered14.notice) && errs14.length === 0,
+    `count=${recovered14.count} base=${groups14Base} badge=${recovered14.badge} dur=${recAudio14 && recAudio14.dur.toFixed(1)} g300=${recAudio14 && recAudio14.g300.toFixed(3)} errs=${errs14.length}`);
+  await page14.close();
+
+  // 25c. No disk sink available: Record refuses, nothing records to RAM
+  const page15 = await browser.newPage();
+  const errs15 = [];
+  page15.on("pageerror", (e) => errs15.push(e.message));
+  await page15.evaluateOnNewDocument(INJECT);
+  await page15.evaluateOnNewDocument(() => {
+    Object.defineProperty(navigator.storage, "getDirectory", { value: () => Promise.reject(new Error("opfs off")), configurable: true });
+    Object.defineProperty(window, "indexedDB", { value: undefined, configurable: true });
+    window.Worker = function () { throw new Error("workers off"); }; // the OPFS sync worker has its own global — main-thread stubs alone wouldn't stop it
+  });
+  await page15.goto("http://127.0.0.1:8931/desk/podcast-mixer.html", { waitUntil: "networkidle0" });
+  await sleep(600);
+  await page15.evaluate(() => window.takesLoaded);
+  const noSink15 = await page15.evaluate(() => ({
+    backend: window.takeStoreBackend,
+    groups: document.querySelectorAll("#takes .take-group").length,
+    status: document.getElementById("diskStatus").textContent,
+  }));
+  await page15.evaluate(() => document.getElementById("recBtn").click());
+  await sleep(900);
+  const refused15 = await page15.evaluate(() => ({
+    notice: document.getElementById("notice").textContent,
+    recSet: window.recSet,
+    btn: document.getElementById("recBtn").textContent,
+    groups: document.querySelectorAll("#takes .take-group").length,
+  }));
+  check("disk: no disk sink — Record refuses with honest notice, records nothing",
+    noSink15.backend === null && /unavailable/.test(noSink15.status) &&
+    /no disk storage|can't start/.test(refused15.notice) && refused15.recSet === null &&
+    /Record/.test(refused15.btn) && refused15.groups === noSink15.groups && errs15.length === 0,
+    `backend=${noSink15.backend} notice="${refused15.notice.slice(0, 80)}" errs=${errs15.length}`);
+  await page15.close();
+
+  // 25d. Finished take survives reload; Delete removes the disk file
+  const page16 = await browser.newPage();
+  const errs16 = [];
+  page16.on("pageerror", (e) => errs16.push(e.message));
+  await page16.evaluateOnNewDocument(INJECT);
+  await page16.goto("http://127.0.0.1:8931/desk/podcast-mixer.html", { waitUntil: "networkidle0" });
+  await sleep(600);
+  await page16.evaluate(() => window.takesLoaded);
+  await enableMicOn(page16, 0, "mic-a");
+  const take16 = await recordOnPage(page16, 2.5);
+  await page16.reload({ waitUntil: "networkidle0" });
+  await sleep(600);
+  await page16.evaluate(() => window.takesLoaded);
+  const persisted16 = await page16.evaluate((id) => {
+    const g = document.querySelector(`#takes .take-group[data-take-id="${id}"]`);
+    return { found: !!g, dl: g ? g.querySelector("a[download]")?.download : null };
+  }, take16.id);
+  const before16 = await page16.evaluate(async (id) => {
+    const metas = await window.listStoredTakes();
+    const m = metas.find(x => x.id === id);
+    const root = await navigator.storage.getDirectory();
+    const dir = await root.getDirectoryHandle("mixer-takes");
+    const names = [];
+    for await (const n of dir.keys()) names.push(n);
+    return { metaFound: !!m, files: m ? m.tracks.map(t => t.file).filter(Boolean) : [], names };
+  }, take16.id);
+  await page16.evaluate(() => { window.confirm = () => true; });
+  await page16.evaluate((id) => {
+    const g = document.querySelector(`#takes .take-group[data-take-id="${id}"]`);
+    [...g.querySelectorAll("button")].find(b => b.textContent === "Delete take").click();
+  }, take16.id);
+  await sleep(800);
+  const after16 = await page16.evaluate(async (id) => {
+    const metas = await window.listStoredTakes();
+    const root = await navigator.storage.getDirectory();
+    const dir = await root.getDirectoryHandle("mixer-takes");
+    const names = [];
+    for await (const n of dir.keys()) names.push(n);
+    return {
+      groupGone: !document.querySelector(`#takes .take-group[data-take-id="${id}"]`),
+      metaGone: !metas.some(x => x.id === id),
+      names,
+    };
+  }, take16.id);
+  check("disk: finished take persists across reload; Delete removes its disk files + meta",
+    persisted16.found === true && !!persisted16.dl && before16.metaFound === true &&
+    before16.files.length > 0 && before16.files.every(f => before16.names.includes(f)) &&
+    after16.groupGone === true && after16.metaGone === true &&
+    before16.files.every(f => !after16.names.includes(f)) && errs16.length === 0,
+    `persisted=${JSON.stringify(persisted16)} files=${before16.files.join(",")} after=${JSON.stringify(after16)} errs=${errs16.length}`);
+  await page16.close();
+
+  // 25e. "Record to file…": chunks stream into the user-picked file
+  // (picker stubbed with a REAL OPFS-backed handle — headless Chrome
+  // cannot show the native picker, but the writable is genuine)
+  const page17 = await browser.newPage();
+  const errs17 = [];
+  page17.on("pageerror", (e) => errs17.push(e.message));
+  await page17.evaluateOnNewDocument(INJECT);
+  await page17.evaluateOnNewDocument(() => {
+    window.__picked = [];
+    window.showSaveFilePicker = async (opts) => {
+      const root = await navigator.storage.getDirectory();
+      const dir = await root.getDirectoryHandle("fsa-test", { create: true });
+      const fh = await dir.getFileHandle(opts.suggestedName, { create: true });
+      window.__picked.push(opts.suggestedName);
+      return fh;
+    };
+  });
+  await page17.goto("http://127.0.0.1:8931/desk/podcast-mixer.html", { waitUntil: "networkidle0" });
+  await sleep(600);
+  await page17.evaluate(() => window.takesLoaded);
+  const hasFileOpt17 = await page17.evaluate(() => [...document.getElementById("recTarget").options].some(o => o.value === "file"));
+  await page17.evaluate(() => { document.getElementById("recTarget").value = "file"; });
+  await enableMicOn(page17, 0, "mic-a");
+  const take17 = await recordOnPage(page17, 2.5);
+  const fileRes17 = await page17.evaluate(async (id) => {
+    const metas = await window.listStoredTakes();
+    const m = metas.find(x => x.id === id);
+    const root = await navigator.storage.getDirectory();
+    const dir = await root.getDirectoryHandle("fsa-test");
+    const masterName = window.__picked.find(n => n.includes("master-mix"));
+    const fh = await dir.getFileHandle(masterName);
+    const f = await fh.getFile();
+    const url = URL.createObjectURL(f);
+    const buf = await window.__probe.decode(url);
+    return { picked: window.__picked, backend: m && m.backend, size: f.size, g300: window.__probe.goertzel(buf, 300) };
+  }, take17.id);
+  check("disk: record-to-file streams into the picked file (real writable, decodable)",
+    hasFileOpt17 === true && fileRes17.backend === "file" && fileRes17.picked.length >= 2 &&
+    fileRes17.size > 0 && fileRes17.g300 > 0.004 && errs17.length === 0,
+    JSON.stringify(fileRes17) + ` errs=${errs17.length}`);
+  await page17.close();
+
+  // 25f. IndexedDB fallback when OPFS is unavailable
+  const page18 = await browser.newPage();
+  const errs18 = [];
+  page18.on("pageerror", (e) => errs18.push(e.message));
+  await page18.evaluateOnNewDocument(INJECT);
+  await page18.evaluateOnNewDocument(() => {
+    Object.defineProperty(navigator.storage, "getDirectory", { value: () => Promise.reject(new Error("opfs off")), configurable: true });
+    window.Worker = function () { throw new Error("workers off"); }; // force past the OPFS sync-worker path too
+  });
+  await page18.goto("http://127.0.0.1:8931/desk/podcast-mixer.html", { waitUntil: "networkidle0" });
+  await sleep(600);
+  await page18.evaluate(() => window.takesLoaded);
+  await enableMicOn(page18, 0, "mic-a");
+  const take18 = await recordOnPage(page18, 2.5);
+  const idbRes18 = await page18.evaluate(async (id) => {
+    const f = await window.readStoredTrack(id, "master");
+    const url = URL.createObjectURL(f);
+    const buf = await window.__probe.decode(url);
+    return { backend: window.takeStoreBackend, size: f.size, g300: window.__probe.goertzel(buf, 300) };
+  }, take18.id);
+  check("disk: IndexedDB fallback records + reads back when OPFS is unavailable",
+    idbRes18.backend === "idb" && idbRes18.size > 0 && idbRes18.g300 > 0.004 && errs18.length === 0,
+    JSON.stringify(idbRes18) + ` errs=${errs18.length}`);
+  await page18.close();
+
+  // 25g. OPFS sync-worker path (Safari < 26 has no createWritable):
+  // simulate by making createWritable fail; the worker path must record
+  const page19 = await browser.newPage();
+  const errs19 = [];
+  page19.on("pageerror", (e) => errs19.push(e.message));
+  await page19.evaluateOnNewDocument(INJECT);
+  await page19.evaluateOnNewDocument(() => {
+    FileSystemFileHandle.prototype.createWritable = function () { return Promise.reject(new Error("createWritable unsupported (simulated Safari < 26)")); };
+  });
+  await page19.goto("http://127.0.0.1:8931/desk/podcast-mixer.html", { waitUntil: "networkidle0" });
+  await sleep(600);
+  await page19.evaluate(() => window.takesLoaded);
+  await enableMicOn(page19, 0, "mic-a");
+  const take19 = await recordOnPage(page19, 2.5);
+  const syncRes19 = await page19.evaluate(async (id) => {
+    const f = await window.readStoredTrack(id, "master");
+    const url = URL.createObjectURL(f);
+    const buf = await window.__probe.decode(url);
+    return { backend: window.takeStoreBackend, size: f.size, g300: window.__probe.goertzel(buf, 300) };
+  }, take19.id);
+  check("disk: OPFS sync-worker path (Safari < 26) records + reads back",
+    syncRes19.backend === "opfs-sync" && syncRes19.size > 0 && syncRes19.g300 > 0.004 && errs19.length === 0,
+    JSON.stringify(syncRes19) + ` errs=${errs19.length}`);
+  await page19.close();
 
   check("no console/page errors across full run", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));
 } catch (err) {

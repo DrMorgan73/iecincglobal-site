@@ -280,6 +280,13 @@
       .take-group:first-of-type { border-top: none; }
       .take-group > b { font-size: 15px; }
       .take-group .group-meta { font-size: 12px; color: var(--ink-faint); font-family: "IBM Plex Mono", monospace; margin-left: 8px; }
+      .take-group .group-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .take-group .group-head > b { font-size: 15px; }
+      .take-group .group-head .spacer { flex: 1; }
+      .badge-recovered { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #7a4a00; background: #fbe9c8; border: 1px solid #e3c15c; border-radius: 4px; padding: 2px 7px; }
+      .rec-target-label { font-size: 12px; color: var(--ink-soft); display: inline-flex; align-items: center; gap: 6px; }
+      .rec-target-label select { font-size: 12.5px; padding: 5px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel, #fff); color: inherit; }
+      .disk-status { font-size: 12.5px; color: var(--ink-soft); }
 
       /* ---------- Wireless cameras ---------- */
       .wireless-list { display: grid; gap: 10px; grid-template-columns: 1fr; }
@@ -309,6 +316,11 @@
           <span class="rec-dot" id="recDot"></span>
           <span class="rec-time" id="recTime">00:00:00</span>
           <span class="rec-state" id="recState">Ready</span>
+          <label class="rec-target-label">Record to
+            <select id="recTarget" aria-label="Recording destination">
+              <option value="disk">This computer's disk</option>
+            </select>
+          </label>
           <button class="btn record" id="recBtn" type="button">● Record</button>
           <button class="btn" id="pauseBtn" type="button" disabled>Pause</button>
         </div>
@@ -375,7 +387,8 @@
         </div>
         <div class="panel">
           <h2>Takes</h2>
-          <p class="hint">Every take lands here as a set: the program video (when a camera is on), the master mix, and one separate track per live mic — each with its own download.</p>
+          <p class="hint">Every take is recorded <b>straight to this computer's disk</b> while you record — it survives closing or reloading this tab, and an interrupted take is recovered here automatically. Each take lands as a set: the program video (when a camera is on), the master mix, and one separate track per live mic — each with its own download. Takes stay on this computer until you delete them; nothing is uploaded anywhere.</p>
+          <p class="disk-status" id="diskStatus" style="margin:0 0 10px;">Checking disk recording…</p>
           <div id="takes"><p class="empty">No takes yet. Set your levels, hit Record, and your first take will appear here.</p></div>
           <h2 style="margin-top:18px;">Level guide</h2>
           <div class="guide">
@@ -387,7 +400,7 @@
       </section>
     </main>
 
-    <footer>Podcast Mixer · IEC Suite — runs entirely in this browser tab; camera and microphone feeds never leave your device. Recordings are held in memory for this session only; download the takes you want to keep.</footer>
+    <footer>Podcast Mixer · IEC Suite — runs entirely in this browser tab; camera and microphone feeds never leave your device. Recordings are written to this computer's disk while you record (in Safari, to this browser's storage for this site) — never to memory alone, never uploaded. Takes stay on this computer until you delete them; Download copies a take to a file you choose.</footer>
 
     <script>
     "use strict";
@@ -1477,11 +1490,433 @@
       renderMediaBin();
     })();
 
+    /* ---------------- Take store: record to hard drive ----------------
+       DrMorgan's order (2026-11-29): "Cannot record in the memory. It
+       has to record in a hard drive. You have to choose to record
+       directly to hard drive. Not to the web or to cloud or anything."
+       Born of Take 2 (2026-11-28): a 4.48 GB program video held only
+       in page memory, its download failed in Safari, and a reload
+       erased it forever.
+
+       Every MediaRecorder chunk is written to disk the moment it
+       arrives. Backends, probed in order with a real write test:
+         1. "opfs"      — OPFS async writable streams (Chrome/Edge/
+                          Firefox, Safari 26+), committed to the real
+                          file every ~2 s / 4 MB (close + reopen with
+                          keepExistingData + seek), so a crash loses
+                          at most the last couple of seconds.
+         2. "opfs-sync" — OPFS sync access handles in a dedicated
+                          worker (Safari 15.2–18 has no createWritable;
+                          this is its only OPFS write path). Writes
+                          land in the file in place and are flushed
+                          per chunk — crash-safe to the last chunk.
+         3. "idb"       — IndexedDB, one durable transaction per chunk.
+         4. "file"      — user-picked file via the File System Access
+                          API (Chrome/Edge only), same writable-stream
+                          commit discipline as (1).
+       If no disk backend works, Record REFUSES with a clear notice —
+       memory-only recording is impossible by construction: chunks are
+       never accumulated in a JS array, they go sink.write() → disk.
+
+       Take metadata lives next to the data: meta.json inside the OPFS
+       takes directory for OPFS backends, the IDB "meta" store for the
+       others. On load, every stored take is surfaced in the Takes
+       list; a take left in state "recording" was interrupted
+       (reload/crash/closed tab) and is recovered with whatever
+       reached disk. Nothing here ever touches a server. */
+
+    var TAKE_DIR = "mixer-takes";
+    var IDB_NAME = "podcast-mixer-takes";
+    var COMMIT_BYTES = 4 * 1024 * 1024;   // async-writable commit cadence
+    var COMMIT_MS = 2000;
+    var takeStoreBackend = null;          // "opfs" | "opfs-sync" | "idb" | null
+    var takeStoreProbe = null;            // cached probe promise
+    var opfsDir = null;                   // cached TAKE_DIR handle
+    var allMetas = [];                    // in-memory mirror of stored take metadata
+    var syncWorker = null, workerSeq = 0, workerWaiters = {};
+
+    function extFor(kind, mime) {
+      if (kind === "video") return mime.indexOf("mp4") >= 0 ? "mp4" : "webm";
+      return mime.indexOf("mp4") >= 0 ? "m4a" : (mime.indexOf("ogg") >= 0 ? "ogg" : "webm");
+    }
+
+    /* ----- IndexedDB helpers (promise wrappers) ----- */
+    var idbPromise = null;
+    function openIdb() {
+      if (idbPromise) return idbPromise;
+      idbPromise = new Promise(function (resolve, reject) {
+        if (!window.indexedDB) { reject(new Error("indexedDB unavailable")); return; }
+        var rq;
+        try { rq = indexedDB.open(IDB_NAME, 1); } catch (e) { reject(e); return; }
+        rq.onupgradeneeded = function () {
+          var db = rq.result;
+          if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta", { keyPath: "id" });
+          if (!db.objectStoreNames.contains("chunks")) {
+            var cs = db.createObjectStore("chunks", { keyPath: ["takeId", "key", "seq"] });
+            cs.createIndex("byTake", "takeId", { unique: false });
+          }
+          if (!db.objectStoreNames.contains("handles")) db.createObjectStore("handles", { keyPath: "id" });
+        };
+        rq.onsuccess = function () { resolve(rq.result); };
+        rq.onerror = function () { reject(rq.error || new Error("indexedDB open failed")); };
+        rq.onblocked = function () { reject(new Error("indexedDB blocked")); };
+      });
+      return idbPromise;
+    }
+    function idbReq(store, mode, makeReq) {
+      return openIdb().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(store, mode);
+          var rq = makeReq(tx.objectStore(store));
+          tx.oncomplete = function () { resolve(rq ? rq.result : undefined); };
+          tx.onerror = function () { reject(tx.error || new Error("indexedDB transaction failed")); };
+          tx.onabort = function () { reject(tx.error || new Error("indexedDB transaction aborted")); };
+        });
+      });
+    }
+    function idbPut(store, val) { return idbReq(store, "readwrite", function (s) { return s.put(val); }); }
+    function idbGet(store, key) { return idbReq(store, "readonly", function (s) { return s.get(key); }); }
+    function idbGetAll(store) { return idbReq(store, "readonly", function (s) { return s.getAll(); }); }
+    function idbDelete(store, key) { return idbReq(store, "readwrite", function (s) { return s.delete(key); }); }
+    function idbChunksFor(takeId, key) {
+      return openIdb().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var out = [];
+          var tx = db.transaction("chunks", "readonly");
+          var idx = tx.objectStore("chunks").index("byTake");
+          var rq = idx.openCursor(IDBKeyRange.only(takeId));
+          rq.onsuccess = function () {
+            var cur = rq.result;
+            if (cur) { if (cur.value.key === key) out.push(cur.value); cur.continue(); }
+            else { out.sort(function (a, b) { return a.seq - b.seq; }); resolve(out.map(function (c) { return c.blob; })); }
+          };
+          rq.onerror = function () { reject(rq.error); };
+        });
+      });
+    }
+    function idbDeleteChunks(takeId) {
+      return openIdb().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction("chunks", "readwrite");
+          var idx = tx.objectStore("chunks").index("byTake");
+          var rq = idx.openCursor(IDBKeyRange.only(takeId));
+          rq.onsuccess = function () { var cur = rq.result; if (cur) { cur.delete(); cur.continue(); } };
+          tx.oncomplete = function () { resolve(); };
+          tx.onerror = function () { reject(tx.error); };
+        });
+      });
+    }
+
+    /* ----- OPFS helpers ----- */
+    function getOpfsDir() {
+      if (opfsDir) return Promise.resolve(opfsDir);
+      return navigator.storage.getDirectory().then(function (root) {
+        return root.getDirectoryHandle(TAKE_DIR, { create: true });
+      }).then(function (dir) { opfsDir = dir; return dir; });
+    }
+    function opfsReadText(name) {
+      return getOpfsDir().then(function (dir) { return dir.getFileHandle(name); })
+        .then(function (fh) { return fh.getFile(); })
+        .then(function (f) { return f.text(); });
+    }
+    function opfsWriteText(name, text) {
+      if (takeStoreBackend === "opfs-sync") {
+        return workerCall({ cmd: "writeFile", dir: TAKE_DIR, name: name, text: text });
+      }
+      return getOpfsDir().then(function (dir) { return dir.getFileHandle(name, { create: true }); })
+        .then(function (fh) { return fh.createWritable(); })
+        .then(function (w) { return w.write(text).then(function () { return w.close(); }); });
+    }
+
+    /* ----- OPFS sync-access worker (Safari < 26 write path) ----- */
+    function syncWorkerMain() {
+      var handles = {};
+      function dirOf(name) {
+        return navigator.storage.getDirectory().then(function (root) {
+          return root.getDirectoryHandle(name, { create: true });
+        });
+      }
+      self.onmessage = function (e) {
+        var m = e.data;
+        function ok(extra) { var r = { id: m.id, ok: true }; if (extra) for (var k in extra) r[k] = extra[k]; self.postMessage(r); }
+        function fail(err) { self.postMessage({ id: m.id, ok: false, error: String((err && err.message) || err) }); }
+        (async function () {
+          try {
+            if (m.cmd === "ping") { ok(); }
+            else if (m.cmd === "open") {
+              var dir = await dirOf(m.dir);
+              var fh = await dir.getFileHandle(m.name, { create: true });
+              var ah = await fh.createSyncAccessHandle();
+              ah.truncate(0);
+              handles[m.name] = { ah: ah, pos: 0 };
+              ok();
+            } else if (m.cmd === "write") {
+              var h = handles[m.name];
+              if (!h) throw new Error("file not open: " + m.name);
+              var n = h.ah.write(new Uint8Array(m.buf), { at: h.pos });
+              h.pos += n;
+              h.ah.flush();
+              ok({ pos: h.pos });
+            } else if (m.cmd === "close") {
+              var h2 = handles[m.name];
+              if (h2) { h2.ah.flush(); h2.ah.close(); delete handles[m.name]; }
+              ok();
+            } else if (m.cmd === "writeFile") {
+              var dir2 = await dirOf(m.dir);
+              var fh2 = await dir2.getFileHandle(m.name, { create: true });
+              var ah2 = await fh2.createSyncAccessHandle();
+              var bytes = new TextEncoder().encode(m.text);
+              ah2.truncate(0);
+              ah2.write(bytes, { at: 0 });
+              ah2.flush(); ah2.close();
+              ok();
+            } else { fail(new Error("unknown cmd " + m.cmd)); }
+          } catch (err) { fail(err); }
+        })();
+      };
+    }
+    function workerCall(msg, transfer) {
+      return new Promise(function (resolve, reject) {
+        if (!syncWorker) { reject(new Error("sync worker not started")); return; }
+        var id = ++workerSeq; msg.id = id;
+        workerWaiters[id] = { resolve: resolve, reject: reject };
+        try { syncWorker.postMessage(msg, transfer || []); }
+        catch (e) { delete workerWaiters[id]; reject(e); }
+      });
+    }
+    function startSyncWorker() {
+      if (syncWorker) return Promise.resolve();
+      var code = "(" + syncWorkerMain.toString() + ")()";
+      syncWorker = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+      syncWorker.onmessage = function (e) {
+        var m = e.data, w = workerWaiters[m.id];
+        if (!w) return; delete workerWaiters[m.id];
+        if (m.ok) w.resolve(m); else w.reject(new Error(m.error || "sync worker error"));
+      };
+      syncWorker.onerror = function () {
+        var keys = Object.keys(workerWaiters);
+        keys.forEach(function (k) { workerWaiters[k].reject(new Error("sync worker crashed")); delete workerWaiters[k]; });
+      };
+      return workerCall({ cmd: "ping" }).then(function () {
+        return workerCall({ cmd: "writeFile", dir: TAKE_DIR, name: ".probe", text: "1" });
+      }).then(function () {
+        return getOpfsDir().then(function (dir) { return dir.removeEntry(".probe").catch(function () {}); });
+      });
+    }
+
+    /* ----- Backend probe: real write test, in preference order ----- */
+    function probeTakeStore() {
+      if (takeStoreProbe) return takeStoreProbe;
+      takeStoreProbe = (async function () {
+        try {
+          if (navigator.storage && navigator.storage.getDirectory) {
+            var dir = await getOpfsDir();
+            var fh = await dir.getFileHandle(".probe", { create: true });
+            var w = await fh.createWritable();
+            await w.write(new Uint8Array([1])); await w.close();
+            await dir.removeEntry(".probe").catch(function () {});
+            takeStoreBackend = "opfs";
+            return "opfs";
+          }
+        } catch (e) { /* fall through to the sync-worker path */ }
+        try {
+          if (navigator.storage && navigator.storage.getDirectory && window.Worker) {
+            await startSyncWorker();
+            takeStoreBackend = "opfs-sync";
+            return "opfs-sync";
+          }
+        } catch (e) { /* fall through to IndexedDB */ }
+        try {
+          await openIdb();
+          await idbPut("meta", { id: "__probe__" });
+          await idbDelete("meta", "__probe__");
+          takeStoreBackend = "idb";
+          return "idb";
+        } catch (e) { /* no disk backend at all */ }
+        takeStoreBackend = null;
+        return null;
+      })();
+      return takeStoreProbe;
+    }
+
+    /* ----- Sinks: one per recorded track. write() is ordered; the
+       chunk leaves JS memory as soon as the disk accepts it. ----- */
+    function makeWritableSink(fh) {
+      var w = null, pos = 0, sinceCommit = 0, lastCommit = 0, chain = Promise.resolve();
+      var sink = { bytesWritten: 0, bytesQueued: 0, kind: "writable" };
+      function commit() {
+        return w.close().then(function () {
+          return fh.createWritable({ keepExistingData: true });
+        }).then(function (nw) { w = nw; return w.seek(pos); }).then(function () {
+          sink.bytesWritten = pos; sinceCommit = 0; lastCommit = Date.now();
+        });
+      }
+      sink.open = function () {
+        return fh.createWritable().then(function (nw) { w = nw; lastCommit = Date.now(); });
+      };
+      sink.write = function (blob) {
+        sink.bytesQueued += blob.size;
+        chain = chain.then(function () {
+          return w.write(blob).then(function () {
+            pos += blob.size; sinceCommit += blob.size;
+            if (sinceCommit >= COMMIT_BYTES || Date.now() - lastCommit >= COMMIT_MS) return commit();
+          });
+        });
+        return chain;
+      };
+      sink.close = function () {
+        return chain.then(function () { return w ? w.close() : null; })
+          .then(function () { sink.bytesWritten = pos; });
+      };
+      return sink;
+    }
+    function makeSyncSink(fileName) {
+      var chain = Promise.resolve();
+      var sink = { bytesWritten: 0, bytesQueued: 0, kind: "sync" };
+      sink.open = function () { return workerCall({ cmd: "open", dir: TAKE_DIR, name: fileName }); };
+      sink.write = function (blob) {
+        sink.bytesQueued += blob.size;
+        chain = chain.then(function () {
+          return blob.arrayBuffer().then(function (buf) {
+            return workerCall({ cmd: "write", name: fileName, buf: buf }, [buf]);
+          }).then(function (r) { sink.bytesWritten = r.pos; });
+        });
+        return chain;
+      };
+      sink.close = function () {
+        return chain.then(function () { return workerCall({ cmd: "close", name: fileName }); });
+      };
+      return sink;
+    }
+    function makeIdbSink(takeId, key) {
+      var seq = 0, chain = Promise.resolve();
+      var sink = { bytesWritten: 0, bytesQueued: 0, kind: "idb" };
+      sink.open = function () { return Promise.resolve(); };
+      sink.write = function (blob) {
+        sink.bytesQueued += blob.size;
+        var mySeq = seq++;
+        chain = chain.then(function () {
+          return idbPut("chunks", { takeId: takeId, key: key, seq: mySeq, blob: blob });
+        }).then(function () { sink.bytesWritten += blob.size; });
+        return chain;
+      };
+      sink.close = function () { return chain; };
+      return sink;
+    }
+
+    /* ----- Metadata: persisted next to the data ----- */
+    function persistMeta(meta) {
+      var i = -1;
+      for (var j = 0; j < allMetas.length; j++) if (allMetas[j].id === meta.id) { i = j; break; }
+      if (i >= 0) allMetas[i] = meta; else allMetas.push(meta);
+      if (meta.backend === "opfs" || meta.backend === "opfs-sync") {
+        var subset = allMetas.filter(function (m) { return m.backend === "opfs" || m.backend === "opfs-sync"; });
+        return opfsWriteText("meta.json", JSON.stringify({ takes: subset }));
+      }
+      return idbPut("meta", meta);
+    }
+    function loadAllMeta() {
+      var fromOpfs = Promise.resolve([]);
+      if (navigator.storage && navigator.storage.getDirectory) {
+        fromOpfs = opfsReadText("meta.json").then(function (t) {
+          try { return t ? (JSON.parse(t).takes || []) : []; } catch (e) { return []; }
+        }).catch(function () { return []; });
+      }
+      var fromIdb = openIdb().then(function () { return idbGetAll("meta"); }).catch(function () { return []; });
+      return Promise.all([fromOpfs, fromIdb]).then(function (r) {
+        var seen = {}, out = [];
+        r[0].concat(r[1]).forEach(function (m) {
+          if (m && m.id && m.id !== "__probe__" && !seen[m.id]) { seen[m.id] = 1; out.push(m); }
+        });
+        out.sort(function (a, b) { return (a.takeNum || 0) - (b.takeNum || 0); });
+        allMetas = out;
+        return out;
+      });
+    }
+    function listStoredTakes() { return loadAllMeta(); }
+
+    /* Read one stored track back as a File/Blob (disk-backed where the
+       browser allows). Rejects for "file"-backend takes whose handle
+       permission has not been re-granted yet. */
+    function readStoredTrack(takeId, key) {
+      var meta = null;
+      for (var i = 0; i < allMetas.length; i++) if (allMetas[i].id === takeId) { meta = allMetas[i]; break; }
+      if (!meta) return Promise.reject(new Error("unknown take " + takeId));
+      var track = null;
+      meta.tracks.forEach(function (t) { if (t.key === key) track = t; });
+      if (!track) return Promise.reject(new Error("unknown track " + key));
+      if (meta.backend === "opfs" || meta.backend === "opfs-sync") {
+        return getOpfsDir().then(function (dir) { return dir.getFileHandle(track.file); })
+          .then(function (fh) { return fh.getFile(); });
+      }
+      if (meta.backend === "idb") {
+        return idbChunksFor(meta.id, track.key).then(function (blobs) {
+          return new Blob(blobs, { type: track.mime });
+        });
+      }
+      if (meta.backend === "file") {
+        return idbGet("handles", meta.id + ":" + track.key).then(function (rec) {
+          if (!rec || !rec.handle) throw new Error("saved file handle missing");
+          return rec.handle.getFile();
+        });
+      }
+      return Promise.reject(new Error("unknown backend " + meta.backend));
+    }
+
+    /* Delete a take's disk data + metadata. For "file"-backend takes
+       the user's own file is theirs — only our record of it goes. */
+    function deleteStoredTake(meta) {
+      var jobs = [];
+      if (meta.backend === "opfs" || meta.backend === "opfs-sync") {
+        jobs.push(getOpfsDir().then(function (dir) {
+          return Promise.all(meta.tracks.map(function (t) {
+            return t.file ? dir.removeEntry(t.file).catch(function () {}) : null;
+          }));
+        }).catch(function () {}));
+      } else if (meta.backend === "idb") {
+        jobs.push(idbDeleteChunks(meta.id).catch(function () {}));
+      } else if (meta.backend === "file") {
+        meta.tracks.forEach(function (t) { jobs.push(idbDelete("handles", meta.id + ":" + t.key).catch(function () {})); });
+      }
+      allMetas = allMetas.filter(function (m) { return m.id !== meta.id; });
+      if (meta.backend === "opfs" || meta.backend === "opfs-sync") {
+        var subset = allMetas.filter(function (m) { return m.backend === "opfs" || m.backend === "opfs-sync"; });
+        jobs.push(opfsWriteText("meta.json", JSON.stringify({ takes: subset })).catch(function () {}));
+      } else {
+        jobs.push(idbDelete("meta", meta.id).catch(function () {}));
+      }
+      return Promise.all(jobs);
+    }
+
+    /* Honest disk status line under the Takes hint. */
+    function updateDiskStatus() {
+      var el = document.getElementById("diskStatus");
+      if (!el) return Promise.resolve();
+      var b = takeStoreBackend;
+      var where = (b === "opfs" || b === "opfs-sync") ? "this computer's disk (browser storage for this site)"
+        : b === "idb" ? "this computer's disk (browser database storage)" : null;
+      if (!where) {
+        el.textContent = "Disk recording is unavailable in this browser — recording is disabled (the mixer never records into memory alone). Open this page in current Chrome or Safari on macOS.";
+        return Promise.resolve();
+      }
+      var txt = "Recording straight to " + where + " — takes survive reloads and crashes." +
+        (window.showSaveFilePicker ? " Or choose “A file I choose…” next to Record to stream a take into a file you pick." : " Safari has no file picker, so takes land in disk storage here — Download exports any take to a file.");
+      el.textContent = txt;
+      if (navigator.storage && navigator.storage.estimate) {
+        return navigator.storage.estimate().then(function (est) {
+          if (est && est.quota) el.textContent = txt + " Storage: " + fmtBytes(est.usage || 0) + " used of " + fmtBytes(est.quota) + ".";
+        }).catch(function () {});
+      }
+      return Promise.resolve();
+    }
+
     /* ---------------- Recording (multi-track + program video) ---------------- */
 
-    var recSet = null;           // array of { key, label, kind, recorder, chunks, mime }
+    var recSet = null;           // array of { key, label, kind, recorder, sink, bytes, mime }
+    var currentTake = null;      // meta of the take being recorded
+    var recStarting = false;     // guards the async start (probe/pickers)
     var recStart = 0, recTimer = null, recElapsed = 0, recBase = 0, paused = false;
-    var recWarnedLong = false, stopSafetyTimer = null;
+    var recWarnedDisk = false, stopSafetyTimer = null, recSizeTick = 0;
 
     function fmtBytes(n) {
       if (n < 1024) return n + " B";
@@ -1489,16 +1924,22 @@
       if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
       return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
     }
-    /* Live take size in the rec state, so long recordings show their
-       growth; warns once when the take passes 1.5 GB in memory. */
+    /* Live take size in the rec state: bytes CONFIRMED on disk, so the
+       user watches the recording land on the hard drive. Warns once
+       when the browser's disk quota for this site runs low. */
     function updateRecSize() {
       if (!recSet) return;
-      var total = 0;
-      recSet.forEach(function (i) { total += i.bytes || 0; });
-      recStateEl.textContent = (paused ? "Paused · " : "Recording ") + recSet.length + (recSet.length === 1 ? " track" : " tracks") + " · " + fmtBytes(total);
-      if (!recWarnedLong && total > 1.5 * 1024 * 1024 * 1024) {
-        recWarnedLong = true;
-        showNotice("<strong>Long take:</strong> this recording is over 1.5 GB and growing in browser memory. Stop and download before it gets too large — very long takes can fail to save.");
+      var onDisk = 0;
+      recSet.forEach(function (i) { onDisk += i.sink ? i.sink.bytesWritten : 0; });
+      recStateEl.textContent = (paused ? "Paused · " : "Recording ") + recSet.length + (recSet.length === 1 ? " track" : " tracks") + " · " + fmtBytes(onDisk) + " written to disk";
+      recSizeTick++;
+      if (!recWarnedDisk && recSizeTick % 20 === 0 && navigator.storage && navigator.storage.estimate) {
+        navigator.storage.estimate().then(function (est) {
+          if (!recWarnedDisk && est && est.quota && (est.quota - (est.usage || 0)) < 1024 * 1024 * 1024) {
+            recWarnedDisk = true;
+            showNotice("<strong>Disk space for takes is running low</strong> (under 1 GB left in this browser's storage). Download finished takes and delete them here to free space — this recording keeps writing until space runs out.");
+          }
+        }).catch(function () {});
       }
     }
     function recNow() { return recBase + (AC ? AC.currentTime - recStart : 0); }
@@ -1533,89 +1974,226 @@
       return { rec: rec, mime: rec.mimeType || mime || (kind === "video" ? "video/webm" : "audio/webm") };
     }
 
+    var recTargetEl = document.getElementById("recTarget");
+    if (window.showSaveFilePicker) {
+      var fileOpt = document.createElement("option");
+      fileOpt.value = "file";
+      fileOpt.textContent = "A file I choose…";
+      recTargetEl.appendChild(fileOpt);
+    }
+
     recBtn.addEventListener("click", function () {
       ensureCtx();
       if (recSet) { stopRecording(); return; }
+      if (recStarting) return;
+      startRecording();
+    });
+
+    /* A disk write failure mid-take stops that one track honestly;
+       everything already on disk stays safe and the other tracks
+       keep recording. */
+    function onSinkError(item, err) {
+      if (item.sinkErrored) return;
+      item.sinkErrored = true;
+      item.errored = true;
+      if (item.recorder && item.recorder.state !== "inactive") { try { item.recorder.stop(); } catch (e) {} }
+      showNotice("<strong>Writing to disk failed for the " + item.label + " track</strong> (" + ((err && err.message) || "storage error") + "). That track stopped — everything already on disk is safe, and the other tracks keep recording. Free up disk space or download + delete old takes.");
+    }
+
+    /* Record start is async now: the disk sink for every track must be
+       open BEFORE the first chunk can arrive, and in "file" mode the
+       user picks each track's file first. If no disk backend exists,
+       recording refuses — memory-only is not an option (2026-11-29). */
+    async function startRecording() {
       if (!window.MediaRecorder) {
         showNotice("<strong>Recording isn't supported in this browser view.</strong> The mixer itself still works — open this page in Chrome or Safari on macOS to record takes.");
         return;
       }
-      recSet = [];
-      var pending = 0, failedKinds = [];
-      function addRec(key, label, kind, stream) {
-        try {
-          var made = makeRecorder(stream, kind);
-          var item = { key: key, label: label, kind: kind, recorder: made.rec, chunks: [], bytes: 0, mime: made.mime, errored: false };
-          var counted = false;
+      recStarting = true;
+      recBtn.disabled = true;
+      recBtn.textContent = "Starting…";
+      function abortStart(msg) {
+        recStarting = false;
+        recBtn.disabled = false;
+        recBtn.textContent = "● Record";
+        if (msg) showNotice(msg);
+      }
+      try {
+        var mode = recTargetEl.value === "file" ? "file" : "disk";
+        var backend;
+        if (mode === "file") {
+          if (!window.showSaveFilePicker) {
+            abortStart("<strong>“A file I choose” needs Chrome or Edge.</strong> This browser records to this computer's disk automatically instead.");
+            return;
+          }
+          backend = "file";
+        } else {
+          backend = await probeTakeStore();
+          if (!backend) {
+            abortStart("<strong>Recording can't start — no disk storage is available for takes in this browser.</strong> The mixer never records into memory alone (that's how Take 2 was lost on 2026-11-28). Open this page in current Chrome or Safari on macOS, or free up disk space and try again.");
+            return;
+          }
+        }
+        /* Build the track list (same selection as always): program
+           video when a camera is live, the master mix, one track per
+           live voice channel. */
+        var specs = [];
+        if (anyCameraLive() && programCanvas.captureStream) {
+          var vStream = programCanvas.captureStream(30);
+          master.recDest.stream.getAudioTracks().forEach(function (t) { vStream.addTrack(t); });
+          specs.push({ key: "video", label: "Program video", kind: "video", stream: vStream });
+        }
+        specs.push({ key: "master", label: "Master mix", kind: "audio", stream: master.recDest.stream });
+        channels.forEach(function (ch, i) {
+          if (ch.kind === "voice" && ch.nodes && ch.hasSource) specs.push({ key: "ch" + i, label: ch.label(), kind: "audio", stream: ch.nodes.recDest.stream });
+        });
+        var takeNum = takeCount + 1;
+        var takeId = "t" + Date.now().toString(36) + "-" + takeNum;
+        var items = [];
+        /* Create recorders first (not started) so each track's mime —
+           and therefore its file extension — is known before sinks open. */
+        specs.forEach(function (spec) {
+          try {
+            var made = makeRecorder(spec.stream, spec.kind);
+            items.push({
+              key: spec.key, label: spec.label, kind: spec.kind, recorder: made.rec,
+              mime: made.mime, bytes: 0, errored: false, sink: null, _armed: false, _counted: false
+            });
+          } catch (e) { /* failedKinds: only a missing master aborts, below */ }
+        });
+        if (!items.some(function (i) { return i.key === "master"; })) {
+          abortStart("<strong>The recorder couldn't start.</strong> Try again, or open this page in Chrome or Safari on macOS.");
+          return;
+        }
+        /* Open a disk sink per track. In "file" mode the user picks
+           each track's file now; cancelling any picker cancels the
+           whole start — nothing records. */
+        var dir = null;
+        if (backend === "opfs" || backend === "opfs-sync") dir = await getOpfsDir();
+        for (var si = 0; si < items.length; si++) {
+          var item = items[si];
+          var ext = extFor(item.kind, item.mime);
+          item.ext = ext;
+          try {
+            if (backend === "opfs") {
+              item.file = takeId + "-" + item.key + "." + ext;
+              var fh = await dir.getFileHandle(item.file, { create: true });
+              item.sink = makeWritableSink(fh);
+            } else if (backend === "opfs-sync") {
+              item.file = takeId + "-" + item.key + "." + ext;
+              item.sink = makeSyncSink(item.file);
+            } else if (backend === "idb") {
+              item.sink = makeIdbSink(takeId, item.key);
+            } else if (backend === "file") {
+              var suggested = "take-" + takeNum + "-" + item.label.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "." + ext;
+              var handle;
+              try {
+                handle = await window.showSaveFilePicker({ suggestedName: suggested });
+              } catch (pickErr) {
+                if (pickErr && pickErr.name === "AbortError") {
+                  abortStart("<strong>Recording cancelled — no file was chosen.</strong> Nothing was recorded.");
+                } else {
+                  abortStart("<strong>The file picker couldn't open</strong> (" + ((pickErr && pickErr.message) || "error") + "). Try Record again, or record to this computer's disk instead.");
+                }
+                return;
+              }
+              item.fileName = handle.name;
+              item.sink = makeWritableSink(handle);
+              await idbPut("handles", { id: takeId + ":" + item.key, handle: handle }).catch(function () {});
+            }
+            await item.sink.open();
+          } catch (sinkErr) {
+            item.failedStart = true;
+            item.errored = true;
+          }
+        }
+        /* Wire chunk flow: every chunk goes straight to the disk sink.
+           Nothing is accumulated in a JS array. */
+        var pending = 0;
+        items.forEach(function (item) {
           item._done = function () {
-            if (counted) return;
-            counted = true;
+            if (!item._armed || item._counted) return;
+            item._counted = true;
             pending--;
             if (pending <= 0 && recSet) finishTake();
           };
-          made.rec.addEventListener("dataavailable", function (ev) {
-            if (ev.data && ev.data.size) { item.chunks.push(ev.data); item.bytes += ev.data.size; }
+          item.recorder.addEventListener("dataavailable", function (ev) {
+            if (ev.data && ev.data.size) {
+              item.bytes += ev.data.size;
+              if (item.sink) item.sink.write(ev.data).catch(function (err) { onSinkError(item, err); });
+            }
           });
-          made.rec.addEventListener("stop", item._done);
+          item.recorder.addEventListener("stop", item._done);
           /* A recorder error must never hang the take: count it done
-             (with whatever chunks it produced) and let the rest finish. */
-          made.rec.addEventListener("error", function () { item.errored = true; item._done(); });
-          recSet.push(item);
-        } catch (e) { failedKinds.push(kind); }
+             (with whatever reached disk) and let the rest finish. */
+          item.recorder.addEventListener("error", function () { item.errored = true; item._done(); });
+        });
+        items.forEach(function (item) {
+          if (item.failedStart) return;
+          try { item.recorder.start(250); }
+          catch (e) { item.failedStart = true; item.errored = true; }
+        });
+        /* A track that failed to start (recorder or sink) never
+           recorded — remove it entirely, clean up its empty sink/file.
+           If the master mix is gone, abort the take honestly. */
+        var survivors = [];
+        for (var fi = 0; fi < items.length; fi++) {
+          var it = items[fi];
+          if (it.failedStart) {
+            if (it.sink) { try { await it.sink.close(); } catch (e) {} }
+            if (dir && it.file) { try { await dir.removeEntry(it.file); } catch (e) {} }
+            if (backend === "file") { await idbDelete("handles", takeId + ":" + it.key).catch(function () {}); }
+          } else survivors.push(it);
+        }
+        items = survivors;
+        if (!items.some(function (i) { return i.key === "master"; })) {
+          for (var ai = 0; ai < items.length; ai++) {
+            var ait = items[ai];
+            if (ait.recorder.state !== "inactive") { try { ait.recorder.stop(); } catch (e) {} }
+            if (ait.sink) { try { await ait.sink.close(); } catch (e) {} }
+            if (dir && ait.file) { try { await dir.removeEntry(ait.file); } catch (e) {} }
+          }
+          abortStart("<strong>The recorder couldn't start.</strong> Try again, or open this page in Chrome or Safari on macOS.");
+          return;
+        }
+        /* Metadata hits disk now — from the first seconds, this take
+           exists on the hard drive and survives a reload or crash. */
+        currentTake = {
+          id: takeId, takeNum: takeNum, backend: backend, state: "recording",
+          startedAt: new Date().toISOString(), duration: null, recovered: false,
+          tracks: items.map(function (i) {
+            return { key: i.key, label: i.label, kind: i.kind, mime: i.mime, ext: i.ext, file: i.file || null, fileName: i.fileName || null, bytes: 0 };
+          })
+        };
+        await persistMeta(currentTake).catch(function () {});
+        takeCount = takeNum;
+        recSet = items;
+        pending = items.length;
+        items.forEach(function (i) { i._armed = true; });
+        recStart = AC.currentTime; recBase = 0; recElapsed = 0; paused = false;
+        recWarnedDisk = false; recSizeTick = 0;
+        recStarting = false;
+        recBtn.disabled = false;
+        recTargetEl.disabled = true;
+        recDot.className = "rec-dot live";
+        recStateEl.textContent = "Recording " + recSet.length + (recSet.length === 1 ? " track" : " tracks") + " · 0 B written to disk";
+        recBtn.textContent = "■ Stop";
+        pauseBtn.disabled = false; pauseBtn.textContent = "Pause";
+        var badge = document.getElementById("programBadge");
+        if (badge) badge.classList.add("live");
+        recTimer = setInterval(function () {
+          if (!paused) { recElapsed = recNow(); recTimeEl.textContent = fmtTime(recElapsed); }
+          updateRecSize();
+        }, 250);
+        if (!recSet.some(function (i) { return i.key === "video"; })) {
+          showNotice("<strong>Recording audio only — no camera is live.</strong> Enable a camera before recording for program video. Tracks are set when recording starts; a source enabled mid-record joins the master mix but gets no separate track or video.");
+        } else {
+          showNotice("");
+        }
+      } catch (err) {
+        abortStart("<strong>Recording couldn't start</strong> (" + ((err && err.message) || "error") + "). Try again, or open this page in Chrome or Safari on macOS.");
       }
-      /* program video: composed canvas + mixed audio */
-      if (anyCameraLive() && programCanvas.captureStream) {
-        var vStream = programCanvas.captureStream(30);
-        master.recDest.stream.getAudioTracks().forEach(function (t) { vStream.addTrack(t); });
-        addRec("video", "Program video", "video", vStream);
-      }
-      /* master mix */
-      addRec("master", "Master mix", "audio", master.recDest.stream);
-      /* one track per live channel */
-      channels.forEach(function (ch, i) {
-        if (ch.kind === "voice" && ch.nodes && ch.hasSource) addRec("ch" + i, ch.label(), "audio", ch.nodes.recDest.stream);
-      });
-      /* Only a missing master mix aborts the take. A failed video
-         recorder degrades to an honest audio-only recording instead
-         of killing everything (audit 2026-11-28). */
-      if (!recSet.some(function (i) { return i.key === "master"; })) {
-        recSet = null;
-        showNotice("<strong>The recorder couldn't start.</strong> Try again, or open this page in Chrome or Safari on macOS.");
-        return;
-      }
-      pending = recSet.length;
-      recSet.forEach(function (item) {
-        try { item.recorder.start(250); }
-        catch (e) { item.failedStart = true; item.errored = true; item._done(); }
-      });
-      /* A recorder that failed to START never recorded — remove it
-         from the take entirely (no phantom zero-data row). If the
-         master mix is gone, abort the take honestly. */
-      recSet = recSet.filter(function (i) { return !i.failedStart; });
-      if (!recSet.some(function (i) { return i.key === "master"; })) {
-        var startedRecs = recSet; recSet = null;
-        startedRecs.forEach(function (i) { if (i.recorder.state !== "inactive") { try { i.recorder.stop(); } catch (e) {} } });
-        showNotice("<strong>The recorder couldn't start.</strong> Try again, or open this page in Chrome or Safari on macOS.");
-        return;
-      }
-      recStart = AC.currentTime; recBase = 0; recElapsed = 0; paused = false;
-      recWarnedLong = false;
-      recDot.className = "rec-dot live";
-      recStateEl.textContent = "Recording " + recSet.length + (recSet.length === 1 ? " track" : " tracks");
-      recBtn.textContent = "■ Stop";
-      pauseBtn.disabled = false; pauseBtn.textContent = "Pause";
-      var badge = document.getElementById("programBadge");
-      if (badge) badge.classList.add("live");
-      recTimer = setInterval(function () {
-        if (!paused) { recElapsed = recNow(); recTimeEl.textContent = fmtTime(recElapsed); }
-        updateRecSize();
-      }, 250);
-      if (!recSet.some(function (i) { return i.key === "video"; })) {
-        showNotice("<strong>Recording audio only — no camera is live.</strong> Enable a camera before recording for program video. Tracks are set when recording starts; a source enabled mid-record joins the master mix but gets no separate track or video.");
-      } else {
-        showNotice("");
-      }
-    });
+    }
 
     pauseBtn.addEventListener("click", function () {
       if (!recSet) return;
@@ -1644,11 +2222,11 @@
       });
       /* Safety net: a recorder that never fires stop/error (stuck
          encoder, dropped source) must not hang the take forever —
-         finish with whatever chunks arrived. */
+         finish with whatever reached disk. */
       stopSafetyTimer = setTimeout(function () { if (recSet) finishTake(); }, 4000);
       clearInterval(recTimer);
       recDot.className = "rec-dot";
-      recStateEl.textContent = "Ready";
+      recStateEl.textContent = "Saving to disk…";
       recBtn.textContent = "● Record";
       pauseBtn.disabled = true;
       var badge = document.getElementById("programBadge");
@@ -1785,17 +2363,22 @@
       render();
     }
 
-    function buildTakeRow(item, blob, dur, takeNum) {
-      var ext = item.kind === "video"
-        ? (item.mime.indexOf("mp4") >= 0 ? "mp4" : "webm")
-        : (item.mime.indexOf("mp4") >= 0 ? "m4a" : (item.mime.indexOf("ogg") >= 0 ? "ogg" : "webm"));
+    /* storeRef (optional): { takeId, key, backend, fileName } — present
+       when the blob is a File read back from the take store, so the row
+       can say where the take lives. Playback and download run over the
+       on-disk file (object URL / Blob.slice / streamed save). */
+    function buildTakeRow(item, blob, dur, takeNum, storeRef) {
+      var ext = extFor(item.kind, item.mime);
       var base = "take-" + takeNum + "-" + item.label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
       var url = URL.createObjectURL(blob);
       var row = document.createElement("div");
       row.className = "take";
       var meta = document.createElement("div");
       meta.className = "meta";
-      meta.innerHTML = "<b></b><span>" + fmtTime(dur) + " · " + fmtBytes(blob.size) + "</span>";
+      var durTxt = (dur == null) ? "interrupted" : fmtTime(dur);
+      var locTxt = "";
+      if (storeRef) locTxt = storeRef.backend === "file" ? " · saved to " + (storeRef.fileName || "your file") : " · on this computer's disk";
+      meta.innerHTML = "<b></b><span>" + durTxt + " · " + fmtBytes(blob.size) + locTxt + "</span>";
       meta.querySelector("b").textContent = item.label;
       row.appendChild(meta);
       var el;
@@ -1811,7 +2394,7 @@
       clock.className = "clock";
       clock.setAttribute("aria-label", "Playback time");
       row.appendChild(clock);
-      wirePlayerClock(el, dur, clock);
+      wirePlayerClock(el, dur || 0, clock);
 
       var dlBox = document.createElement("div");
       dlBox.className = "dl-box";
@@ -1889,47 +2472,187 @@
       return row;
     }
 
-    function finishTake() {
-      var items = recSet; recSet = null;
-      if (stopSafetyTimer) { clearTimeout(stopSafetyTimer); stopSafetyTimer = null; }
-      takeCount++;
-      var dur = recElapsed;
-      recTimeEl.textContent = "00:00:00";
+    /* Build the Takes-list group for one stored take: header (with
+       recovered badge + delete), then a row per track read back from
+       disk. Zero-byte tracks get the honest failed row and their empty
+       file is removed. "file"-backend tracks whose handle permission
+       lapsed (page reload) get a re-open row instead. */
+    async function renderTakeGroup(meta) {
       var wrap = document.getElementById("takes");
       var empty = wrap.querySelector(".empty");
       if (empty) empty.remove();
       var group = document.createElement("div");
       group.className = "take-group";
-      group.innerHTML = "<b>Take " + takeCount + '</b><span class="group-meta">' + fmtTime(dur) + " · " + items.length + (items.length === 1 ? " track" : " tracks") + "</span>";
+      group.setAttribute("data-take-id", meta.id);
+      var head = document.createElement("div");
+      head.className = "group-head";
+      var durTxt = (meta.duration == null) ? "interrupted" : fmtTime(meta.duration);
+      var locTxt = meta.backend === "file" ? " · saved to your chosen file(s)" : " · on this computer's disk";
+      head.innerHTML = "<b>Take " + meta.takeNum + '</b><span class="group-meta">' + durTxt + " · " + meta.tracks.length + (meta.tracks.length === 1 ? " track" : " tracks") + locTxt + "</span>" +
+        (meta.recovered ? '<span class="badge-recovered">Recovered</span>' : "") +
+        '<span class="spacer"></span>';
+      var delBtn = document.createElement("button");
+      delBtn.className = "btn small"; delBtn.type = "button";
+      delBtn.textContent = "Delete take";
+      delBtn.addEventListener("click", function () {
+        if (!window.confirm("Delete Take " + meta.takeNum + " from this computer's disk? This cannot be undone.")) return;
+        deleteStoredTake(meta).then(function () {
+          group.remove();
+          if (!wrap.querySelector(".take-group")) {
+            wrap.innerHTML = '<p class="empty">No takes yet. Set your levels, hit Record, and your first take will appear here.</p>';
+          }
+          updateDiskStatus();
+          if (meta.backend === "file") showNotice("<strong>Take removed from the mixer.</strong> The file you saved stays where you put it — delete it in Finder/Explorer if you want it gone.");
+        });
+      });
+      head.appendChild(delBtn);
+      group.appendChild(head);
       /* video first, then master, then channels */
       var order = { video: 0, master: 1 };
-      items.sort(function (a, b) {
+      var tracks = meta.tracks.slice().sort(function (a, b) {
         var oa = order[a.key] !== undefined ? order[a.key] : 2;
         var ob = order[b.key] !== undefined ? order[b.key] : 2;
         return oa - ob;
       });
       var anyEmpty = false;
-      items.forEach(function (item) {
-        var blob = new Blob(item.chunks, { type: item.mime });
-        if (!blob.size) {
+      for (var ti = 0; ti < tracks.length; ti++) {
+        var track = tracks[ti];
+        var blob = null, readErr = null;
+        try { blob = await readStoredTrack(meta.id, track.key); }
+        catch (e) { readErr = e; }
+        if (readErr && meta.backend === "file") {
+          group.appendChild(buildReopenRow(meta, track));
+          continue;
+        }
+        if (!blob || !blob.size) {
           /* Zero bytes means that recorder produced nothing — say so
-             instead of offering a corrupt download. */
+             instead of offering a corrupt download, and remove the
+             empty file so it doesn't linger on disk. */
           anyEmpty = true;
+          if (blob && (meta.backend === "opfs" || meta.backend === "opfs-sync") && track.file) {
+            try { var d0 = await getOpfsDir(); await d0.removeEntry(track.file); } catch (e) {}
+          }
           var erow = document.createElement("div");
           erow.className = "take";
           var emeta = document.createElement("div");
           emeta.className = "meta";
           emeta.innerHTML = "<b></b><span>no data recorded — this track failed</span>";
-          emeta.querySelector("b").textContent = item.label;
+          emeta.querySelector("b").textContent = track.label;
           erow.appendChild(emeta);
           group.appendChild(erow);
-          return;
+          continue;
         }
-        group.appendChild(buildTakeRow(item, blob, dur, takeCount));
-      });
-      if (anyEmpty) showNotice("<strong>One track recorded no data</strong> and is marked in the take list. The other tracks are intact — download them before closing this tab.");
+        group.appendChild(buildTakeRow(
+          { label: track.label, kind: track.kind, mime: track.mime },
+          blob, meta.duration, meta.takeNum,
+          { takeId: meta.id, key: track.key, backend: meta.backend, fileName: track.fileName }
+        ));
+      }
       wrap.appendChild(group);
+      return { group: group, anyEmpty: anyEmpty };
     }
+
+    /* A "file"-backend track after a reload: the browser needs a fresh
+       permission grant before the mixer may read the user's file. */
+    function buildReopenRow(meta, track) {
+      var row = document.createElement("div");
+      row.className = "take";
+      var metaEl = document.createElement("div");
+      metaEl.className = "meta";
+      metaEl.innerHTML = "<b></b><span>saved to " + (track.fileName || "your file") + " — re-open to play/download</span>";
+      metaEl.querySelector("b").textContent = track.label;
+      row.appendChild(metaEl);
+      var btn = document.createElement("button");
+      btn.className = "btn small primary"; btn.type = "button";
+      btn.textContent = "Re-open file";
+      btn.addEventListener("click", function () {
+        btn.disabled = true;
+        idbGet("handles", meta.id + ":" + track.key).then(function (rec) {
+          if (!rec || !rec.handle) throw new Error("saved file handle missing");
+          var h = rec.handle;
+          var perm = h.requestPermission ? h.requestPermission({ mode: "read" }) : Promise.resolve("granted");
+          return perm.then(function (p) {
+            if (p !== "granted") throw new Error("permission not granted");
+            return h.getFile();
+          });
+        }).then(function (file) {
+          var full = buildTakeRow(
+            { label: track.label, kind: track.kind, mime: track.mime },
+            file, meta.duration, meta.takeNum,
+            { takeId: meta.id, key: track.key, backend: meta.backend, fileName: track.fileName }
+          );
+          row.replaceWith(full);
+        }).catch(function (err) {
+          btn.disabled = false;
+          showNotice("<strong>Couldn't re-open that file</strong> (" + ((err && err.message) || "error") + "). The recording itself is safe in the file you chose — open it directly from your disk.");
+        });
+      });
+      row.appendChild(btn);
+      return row;
+    }
+
+    var finishingTake = false;
+    async function finishTake() {
+      if (!recSet || finishingTake) return;
+      finishingTake = true;
+      var items = recSet; recSet = null;
+      if (stopSafetyTimer) { clearTimeout(stopSafetyTimer); stopSafetyTimer = null; }
+      var meta = currentTake; currentTake = null;
+      var dur = recElapsed;
+      recTimeEl.textContent = "00:00:00";
+      recTargetEl.disabled = false;
+      /* Flush every sink: the take is not "done" until its bytes are
+         committed on the hard drive. */
+      await Promise.all(items.map(function (i) {
+        return i.sink ? i.sink.close().catch(function () {}) : null;
+      }));
+      if (meta) {
+        meta.state = "finished";
+        meta.duration = dur;
+        items.forEach(function (i) {
+          meta.tracks.forEach(function (t) { if (t.key === i.key) t.bytes = i.sink ? i.sink.bytesWritten : 0; });
+        });
+        await persistMeta(meta).catch(function () {});
+        var rendered = await renderTakeGroup(meta);
+        if (rendered.anyEmpty) showNotice("<strong>One track recorded no data</strong> and is marked in the take list. The other tracks are intact on disk.");
+      }
+      recStateEl.textContent = "Ready";
+      updateDiskStatus();
+      finishingTake = false;
+    }
+
+    /* On load: surface every take already on disk. A take still in
+       state "recording" was interrupted (reload, crash, closed tab) —
+       it is recovered with whatever reached the hard drive. */
+    async function loadStoredTakes() {
+      try {
+        await probeTakeStore();
+        updateDiskStatus();
+        var metas = await loadAllMeta();
+        var maxNum = 0, recoveredCount = 0;
+        for (var i = 0; i < metas.length; i++) {
+          var m = metas[i];
+          if (m.takeNum > maxNum) maxNum = m.takeNum;
+          if (m.state === "recording") {
+            m.state = "finished";
+            m.recovered = true;
+            recoveredCount++;
+            await persistMeta(m).catch(function () {});
+          }
+          await renderTakeGroup(m);
+        }
+        takeCount = maxNum;
+        if (recoveredCount) {
+          showNotice("<strong>" + recoveredCount + " interrupted take(s) recovered from disk.</strong> Recording was cut off (reload, crash, or closed tab), but everything written to the hard drive before the interruption is in the Takes list below, marked Recovered.");
+        }
+      } catch (e) { /* disk unavailable — the disk status line explains */ }
+    }
+
+    /* Leaving mid-record still loses the last uncommitted seconds —
+       warn, even though everything before them is already on disk. */
+    window.addEventListener("beforeunload", function (e) {
+      if (recSet) { e.preventDefault(); e.returnValue = ""; }
+    });
 
     /* ---------------- Video switcher ---------------- */
 
@@ -2651,6 +3374,7 @@
     updateCamTags();
     refreshDevices();
     refreshCameras();
+    var takesLoaded = loadStoredTakes();
     requestAnimationFrame(tick);
     </script>
   </body>
