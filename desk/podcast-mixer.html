@@ -138,10 +138,13 @@
         font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
         color: var(--ink-faint); margin: 0 0 6px;
       }
-      select, input[type="text"] {
+      select, input[type="text"], input[type="number"] {
         width: 100%; border: 1px solid var(--line-strong); background: var(--panel);
         color: var(--ink); border-radius: 6px; padding: 6px 8px; font: 500 13.5px "Barlow", sans-serif;
       }
+      .title-grid { display: grid; gap: 10px; grid-template-columns: 1fr; }
+      @media (min-width: 700px) { .title-grid { grid-template-columns: 1fr 1fr 1fr; } }
+      .fld { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
       .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
       .btn-row .btn { flex: 1; justify-content: center; white-space: nowrap; }
 
@@ -374,6 +377,47 @@
         <input type="file" id="mediaFileInput" accept="audio/*,video/*,image/*" multiple>
         <div id="mediaBin"><p class="empty">No media yet. Upload a clip or picture to use it live.</p></div>
         <p class="hint" id="mediaOverlayState" style="margin-top:10px;">Program video: cameras.</p>
+      </section>
+
+      <section class="panel" aria-label="Titles and motion effects">
+        <h2>Titles &amp; Motion Effects</h2>
+        <p class="hint">A lower-third title drawn into the program video — it is recorded with the take, not just shown in the preview. Recipe: <b>effect name + duration + easing</b> (e.g. Mask reveal, 0.5s, ease-out). Show plays the effect; Replay runs it again.</p>
+        <div class="title-grid">
+          <label class="fld"><span>Title</span><input type="text" id="titleText" placeholder="e.g. Dr. Roberto Feliz" maxlength="60" autocomplete="off"></label>
+          <label class="fld"><span>Subtitle</span><input type="text" id="titleSub" placeholder="e.g. Medical Director, Boston Pain Clinic" maxlength="80" autocomplete="off"></label>
+          <label class="fld"><span>Effect</span>
+            <select id="titleEffect">
+              <option value="scale-fade">Scale-in + Crossfade</option>
+              <option value="ripple">Ripple press</option>
+              <option value="page-slide">Page slide transition</option>
+              <option value="scale-origin">Scale from origin</option>
+              <option value="hover-lift">Hover lift effect</option>
+              <option value="mask-reveal" selected>Mask reveal</option>
+              <option value="overshoot-pop">Overshoot pop</option>
+              <option value="typewriter">Typewriter effect</option>
+              <option value="number-counter">Number counter</option>
+              <option value="glitch">Glitch text</option>
+            </select>
+          </label>
+          <label class="fld"><span>Duration (seconds)</span><input type="number" id="titleDuration" min="0.1" max="10" step="0.1" value="0.5"></label>
+          <label class="fld"><span>Easing</span>
+            <select id="titleEasing">
+              <option value="ease">ease</option>
+              <option value="ease-in">ease-in</option>
+              <option value="ease-out" selected>ease-out</option>
+              <option value="ease-in-out">ease-in-out</option>
+              <option value="linear">linear</option>
+            </select>
+          </label>
+          <label class="fld"><span>Count to (number counter)</span><input type="number" id="titleCountTo" min="0" max="1000000" step="1" value="100"></label>
+        </div>
+        <div class="btn-row" style="margin-top:10px; max-width:520px;">
+          <button class="btn primary small" id="titleShowBtn" type="button">Show title</button>
+          <button class="btn small" id="titleReplayBtn" type="button">Replay effect</button>
+          <button class="btn small" id="titleHideBtn" type="button">Hide title</button>
+        </div>
+        <p class="hint" id="titleState" style="margin-top:10px;">Title: hidden.</p>
+        <p class="hint">Use 2–3 effects per clip — don't stack all ten in one clip.</p>
       </section>
 
       <section class="lower">
@@ -2882,7 +2926,7 @@
       var live = liveCams();
       pctx.fillStyle = "#0a0a0a";
       pctx.fillRect(0, 0, W, H);
-      if (mediaOverlay && drawMediaOverlay(W, H)) { drawWatermark(W, H); return; }
+      if (mediaOverlay && drawMediaOverlay(W, H)) { drawTitleLayer(W, H); drawWatermark(W, H); return; }
       if (!live.length) {
         pctx.fillStyle = "#3d3a33";
         pctx.font = "600 64px 'Barlow Condensed', sans-serif";
@@ -2891,6 +2935,7 @@
         pctx.font = "500 36px 'Barlow', sans-serif";
         pctx.fillStyle = "#2c2a25";
         pctx.fillText("Enable a camera to start the program feed — audio recording works without one", W / 2, H / 2 + 48);
+        drawTitleLayer(W, H);
         drawWatermark(W, H);
         return;
       }
@@ -2915,6 +2960,7 @@
         drawCover(pctx, main.video, 0, 0, W, H);
         camLabel((main.label || ("Cam " + (cameras.indexOf(main) + 1))).toUpperCase(), 18, H - 18);
       }
+      drawTitleLayer(W, H);
       drawWatermark(W, H);
     }
     function camLabel(text, x, y) {
@@ -2932,6 +2978,228 @@
       pctx.fillStyle = "rgba(255,255,255,.28)";
       pctx.fillText("IEC", W - 22, 42);
     }
+
+    /* ---------------- Titles & motion effects ----------------
+       A lower-third title drawn into the program canvas itself, so
+       it lands in the recorded take (not just the preview), with
+       the ten motion effects from the Nov 28, 2026 @drops609
+       recipe: effect name + duration + easing. Same post's
+       guidance: use 2–3 effects per clip, never stack all ten.
+       titleAnimState() is the single source of truth for the
+       animation math — drawTitleLayer renders from it every frame. */
+    var MOTION_EFFECTS = ["scale-fade", "ripple", "page-slide", "scale-origin",
+      "hover-lift", "mask-reveal", "overshoot-pop", "typewriter",
+      "number-counter", "glitch"];
+    var titleLayer = {
+      visible: false, title: "", subtitle: "",
+      effect: "mask-reveal", durationMs: 500, easing: "ease-out",
+      countTo: 100, startedAt: 0
+    };
+    /* CSS cubic-bezier easing solver (Newton + bisection fallback). */
+    function bezierEase(x1, y1, x2, y2) {
+      function curve(a1, a2, t) {
+        var u = 1 - t;
+        return 3 * u * u * t * a1 + 3 * u * t * t * a2 + t * t * t;
+      }
+      function slope(a1, a2, t) {
+        var u = 1 - t;
+        return 3 * u * u * a1 + 6 * u * t * (a2 - a1) + 3 * t * t * (1 - a2);
+      }
+      return function (x) {
+        if (x <= 0) return 0;
+        if (x >= 1) return 1;
+        var t = x, i, err, d;
+        for (i = 0; i < 6; i++) {
+          err = curve(x1, x2, t) - x;
+          if (Math.abs(err) < 1e-5) return curve(y1, y2, t);
+          d = slope(x1, x2, t);
+          if (Math.abs(d) < 1e-6) break;
+          t -= err / d;
+        }
+        var lo = 0, hi = 1;
+        t = x;
+        for (i = 0; i < 24; i++) {
+          err = curve(x1, x2, t) - x;
+          if (Math.abs(err) < 1e-5) break;
+          if (err > 0) hi = t; else lo = t;
+          t = (lo + hi) / 2;
+        }
+        return curve(y1, y2, t);
+      };
+    }
+    var EASINGS = {
+      "linear": function (t) { return t; },
+      "ease": bezierEase(0.25, 0.1, 0.25, 1),
+      "ease-in": bezierEase(0.42, 0, 1, 1),
+      "ease-out": bezierEase(0, 0, 0.58, 1),
+      "ease-in-out": bezierEase(0.42, 0, 0.58, 1)
+    };
+    function backOut(t) {
+      var c1 = 1.70158, c3 = c1 + 1, u = t - 1;
+      return 1 + c3 * u * u * u + c1 * u * u;
+    }
+    /* Animation state at time `now` (ms, performance.now() clock).
+       dx is a fraction of (bar width + left margin) for page-slide;
+       dy is pixels; clip is the revealed fraction for mask-reveal. */
+    function titleAnimState(now) {
+      var dur = Math.max(50, titleLayer.durationMs || 500);
+      var raw = titleLayer.visible
+        ? Math.min(1, Math.max(0, (now - titleLayer.startedAt) / dur)) : 0;
+      var easeFn = EASINGS[titleLayer.easing] || EASINGS["ease-out"];
+      var p = easeFn(raw);
+      var st = {
+        progress: raw, eased: p, alpha: 1, scale: 1, scaleOrigin: "center",
+        dx: 0, dy: 0, clip: 1, text: titleLayer.title, counter: null,
+        glitch: 0, ripple: 0, shadow: 0, caret: false
+      };
+      switch (titleLayer.effect) {
+        case "scale-fade":
+          st.alpha = p; st.scale = 0.9 + 0.1 * p; break;
+        case "ripple":
+          st.alpha = Math.min(1, p * 3);
+          st.scale = 1 - 0.04 * Math.sin(Math.PI * p);
+          st.ripple = raw < 1 ? p : 0; break;
+        case "page-slide":
+          st.dx = -(1 - p); break;
+        case "scale-origin":
+          st.scale = Math.max(0.001, p); st.scaleOrigin = "bottom-left"; break;
+        case "hover-lift":
+          st.alpha = Math.min(1, p * 3);
+          st.dy = -14 * Math.sin(Math.PI * p);
+          st.shadow = Math.sin(Math.PI * p); break;
+        case "mask-reveal":
+          st.clip = p; break;
+        case "overshoot-pop":
+          st.scale = Math.max(0.001, backOut(p)); break;
+        case "typewriter": {
+          var n = Math.floor(p * titleLayer.title.length);
+          st.text = titleLayer.title.slice(0, n);
+          st.caret = raw < 1;
+          st.alpha = Math.min(1, p * 4); break;
+        }
+        case "number-counter":
+          st.counter = Math.round(p * titleLayer.countTo);
+          st.text = String(st.counter);
+          st.alpha = Math.min(1, p * 4); break;
+        case "glitch":
+          st.glitch = raw < 1 ? (1 - p) : 0;
+          st.alpha = Math.min(1, p * 4); break;
+      }
+      return st;
+    }
+    function drawTitleLayer(W, H) {
+      if (!titleLayer.visible) return;
+      var st = titleAnimState(performance.now());
+      var title = st.text || "";
+      var sub = titleLayer.subtitle || "";
+      if (!title && !sub && st.counter === null) return;
+      pctx.font = "700 64px 'Barlow Condensed', sans-serif";
+      var tw = pctx.measureText(title || " ").width;
+      pctx.font = "500 34px 'Barlow', sans-serif";
+      var sw = sub ? pctx.measureText(sub).width : 0;
+      var padX = 34, accentW = 10;
+      var barW = Math.min(W - 112, Math.max(520, Math.max(tw, sw) + padX * 2 + accentW));
+      var barH = sub ? 168 : 118;
+      var x = 56, y = H - 56 - barH;
+      var ox = st.scaleOrigin === "bottom-left" ? x : x + barW / 2;
+      var oy = st.scaleOrigin === "bottom-left" ? y + barH : y + barH / 2;
+      var dxPx = st.dx * (barW + x + 40);
+      pctx.save();
+      pctx.translate(ox + dxPx, oy + st.dy);
+      pctx.scale(st.scale, st.scale);
+      pctx.translate(-ox, -oy);
+      pctx.globalAlpha = Math.max(0, Math.min(1, st.alpha));
+      if (st.clip < 1) {
+        pctx.beginPath();
+        pctx.rect(x, y, barW * st.clip, barH);
+        pctx.clip();
+      }
+      if (st.shadow > 0) {
+        pctx.shadowColor = "rgba(0,0,0,.55)";
+        pctx.shadowBlur = 18 + 26 * st.shadow;
+        pctx.shadowOffsetY = 10 + 14 * st.shadow;
+      }
+      pctx.fillStyle = "#12233f";
+      pctx.fillRect(x, y, barW, barH);
+      pctx.shadowColor = "transparent";
+      pctx.shadowBlur = 0;
+      pctx.shadowOffsetY = 0;
+      pctx.fillStyle = "#e3c15c";
+      pctx.fillRect(x, y, accentW, barH);
+      var tx = x + accentW + padX;
+      pctx.textAlign = "left";
+      if (st.glitch > 0) {
+        var amp = 10 * st.glitch;
+        pctx.font = "700 64px 'Barlow Condensed', sans-serif";
+        pctx.fillStyle = "rgba(255,59,48,.75)";
+        pctx.fillText(title, tx - amp * (0.4 + Math.random() * 0.6), y + 78 + (Math.random() - 0.5) * 4 * st.glitch);
+        pctx.fillStyle = "rgba(0,229,255,.75)";
+        pctx.fillText(title, tx + amp * (0.4 + Math.random() * 0.6), y + 78 + (Math.random() - 0.5) * 4 * st.glitch);
+      }
+      pctx.font = "700 64px 'Barlow Condensed', sans-serif";
+      pctx.fillStyle = "#ffffff";
+      var shown = title + (st.caret && (Math.floor(performance.now() / 400) % 2 === 0) ? "▌" : "");
+      pctx.fillText(shown, tx, y + 78);
+      if (sub) {
+        pctx.font = "500 34px 'Barlow', sans-serif";
+        pctx.fillStyle = "#cfd6e4";
+        pctx.fillText(sub, tx, y + 130);
+      }
+      if (st.ripple > 0) {
+        var cx = x + barW / 2, cy = y + barH / 2;
+        for (var i = 0; i < 2; i++) {
+          var rp = (st.ripple + i * 0.35) % 1;
+          pctx.beginPath();
+          pctx.arc(cx, cy, 30 + rp * (barW * 0.62), 0, Math.PI * 2);
+          pctx.strokeStyle = "rgba(227,193,92," + (0.55 * (1 - rp) * st.alpha).toFixed(3) + ")";
+          pctx.lineWidth = 5;
+          pctx.stroke();
+        }
+      }
+      pctx.restore();
+    }
+    function readTitleControls() {
+      titleLayer.title = document.getElementById("titleText").value.trim();
+      titleLayer.subtitle = document.getElementById("titleSub").value.trim();
+      titleLayer.effect = document.getElementById("titleEffect").value;
+      var secs = parseFloat(document.getElementById("titleDuration").value);
+      titleLayer.durationMs = Math.round(Math.min(10, Math.max(0.1, isNaN(secs) ? 0.5 : secs)) * 1000);
+      titleLayer.easing = document.getElementById("titleEasing").value;
+      var c = parseInt(document.getElementById("titleCountTo").value, 10);
+      titleLayer.countTo = isNaN(c) ? 100 : c;
+    }
+    function titleEffectLabel() {
+      var el = document.getElementById("titleEffect");
+      for (var i = 0; i < el.options.length; i++) {
+        if (el.options[i].value === titleLayer.effect) return el.options[i].text;
+      }
+      return titleLayer.effect;
+    }
+    function updateTitleState() {
+      var el = document.getElementById("titleState");
+      if (!el) return;
+      el.textContent = titleLayer.visible
+        ? "Title: shown — " + titleEffectLabel() + ", " + (titleLayer.durationMs / 1000) + "s, " + titleLayer.easing + "."
+        : "Title: hidden.";
+    }
+    function showTitle() {
+      readTitleControls();
+      titleLayer.visible = true;
+      titleLayer.startedAt = performance.now();
+      updateTitleState();
+    }
+    function hideTitle() {
+      titleLayer.visible = false;
+      updateTitleState();
+    }
+    document.getElementById("titleShowBtn").addEventListener("click", showTitle);
+    document.getElementById("titleReplayBtn").addEventListener("click", showTitle);
+    document.getElementById("titleHideBtn").addEventListener("click", hideTitle);
+    ["titleText", "titleSub", "titleCountTo"].forEach(function (id) {
+      document.getElementById(id).addEventListener("input", function () {
+        if (titleLayer.visible) readTitleControls();
+      });
+    });
 
     /* ---------------- Meters + scope ---------------- */
 

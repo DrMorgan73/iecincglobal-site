@@ -1960,6 +1960,136 @@ try {
   check("media: unsupported file rejected with honest notice, bin unchanged",
     rejState.rows === 2 && /Not added/.test(rejState.notice), JSON.stringify(rejState).slice(0, 160));
 
+  // ===== 24b. Titles & motion effects (DrMorgan 2026-11-30, from
+  // @drops609 Nov 28: "effect name + duration + easing"; 2–3 per
+  // clip, never stack all ten): a lower-third drawn into the
+  // program canvas so it is in the recording. =====
+
+  const titlePanel = await ev(() => ({
+    effects: [...document.querySelectorAll("#titleEffect option")].map(o => o.value),
+    easings: [...document.querySelectorAll("#titleEasing option")].map(o => o.value),
+    dur: document.getElementById("titleDuration").value,
+    state: document.getElementById("titleState").textContent,
+    note: [...document.querySelectorAll(".panel .hint")].some(h => /2–3 effects per clip/.test(h.textContent)),
+  }));
+  check("title: panel has all 10 effects, 5 easings, 0.5s default, guidance note, hidden state",
+    titlePanel.effects.length === 10 && titlePanel.easings.length === 5 &&
+    titlePanel.dur === "0.5" && titlePanel.state === "Title: hidden." && titlePanel.note,
+    JSON.stringify(titlePanel).slice(0, 200));
+
+  // Deterministic animation math: drive titleAnimState at synthetic times.
+  const fxMath = await ev(() => {
+    const T = window.titleLayer;
+    T.visible = true; T.title = "Dr. Roberto Feliz"; T.subtitle = "Medical Director";
+    T.durationMs = 1000; T.easing = "linear"; T.countTo = 250; T.startedAt = 100000;
+    const at = (effect, off) => { T.effect = effect; return window.titleAnimState(100000 + off); };
+    const out = {};
+    for (const e of window.MOTION_EFFECTS) out[e] = { s: at(e, 0), m: at(e, 500), e: at(e, 1000) };
+    T.effect = "scale-fade";
+    const ez = {};
+    for (const name of ["linear", "ease-in", "ease-out", "ease-in-out", "ease"]) {
+      T.easing = name; ez[name] = window.titleAnimState(100500).eased;
+    }
+    T.easing = "linear";
+    return { out, ez };
+  });
+  const fx = fxMath.out;
+  const near1 = (v) => Math.abs(v - 1) < 1e-9;
+  check("title fx: scale-fade fades + scales in, settles opaque at 1",
+    fx["scale-fade"].m.alpha > 0.4 && fx["scale-fade"].m.alpha < 0.6 &&
+    fx["scale-fade"].m.scale > 0.9 && fx["scale-fade"].m.scale < 1 &&
+    fx["scale-fade"].e.alpha === 1 && near1(fx["scale-fade"].e.scale),
+    JSON.stringify(fx["scale-fade"].m));
+  check("title fx: ripple press dips + rings mid-effect, clean at settle",
+    fx["ripple"].m.ripple > 0 && fx["ripple"].m.scale < 1 &&
+    fx["ripple"].e.ripple === 0 && near1(fx["ripple"].e.scale),
+    JSON.stringify(fx["ripple"].m));
+  check("title fx: page slide starts off-left, lands at rest",
+    fx["page-slide"].s.dx === -1 && fx["page-slide"].m.dx < 0 && fx["page-slide"].m.dx > -1 &&
+    fx["page-slide"].e.dx === 0,
+    JSON.stringify(fx["page-slide"].m));
+  check("title fx: scale from origin grows from bottom-left corner",
+    fx["scale-origin"].s.scale <= 0.001 && fx["scale-origin"].m.scale > 0 && fx["scale-origin"].m.scale < 1 &&
+    fx["scale-origin"].m.scaleOrigin === "bottom-left" && fx["scale-origin"].e.scale === 1,
+    JSON.stringify(fx["scale-origin"].m));
+  check("title fx: hover lift rises with shadow mid-effect, settles flat",
+    fx["hover-lift"].m.dy < 0 && fx["hover-lift"].m.shadow > 0 &&
+    Math.abs(fx["hover-lift"].e.dy) < 0.01 && fx["hover-lift"].e.shadow < 0.01,
+    JSON.stringify(fx["hover-lift"].m));
+  check("title fx: mask reveal clips in from the left",
+    fx["mask-reveal"].s.clip === 0 && fx["mask-reveal"].m.clip > 0 && fx["mask-reveal"].m.clip < 1 &&
+    fx["mask-reveal"].e.clip === 1,
+    JSON.stringify(fx["mask-reveal"].m));
+  check("title fx: overshoot pop exceeds 1 mid-effect, settles at 1",
+    fx["overshoot-pop"].m.scale > 1 && fx["overshoot-pop"].e.scale === 1,
+    JSON.stringify(fx["overshoot-pop"].m));
+  check("title fx: typewriter reveals characters over time with caret",
+    fx["typewriter"].s.text === "" && fx["typewriter"].m.text.length > 0 &&
+    fx["typewriter"].m.text.length < "Dr. Roberto Feliz".length &&
+    fx["typewriter"].m.caret === true &&
+    fx["typewriter"].e.text === "Dr. Roberto Feliz" && fx["typewriter"].e.caret === false,
+    JSON.stringify(fx["typewriter"].m));
+  check("title fx: number counter counts to the target",
+    fx["number-counter"].s.counter === 0 && fx["number-counter"].m.counter > 0 &&
+    fx["number-counter"].m.counter < 250 && fx["number-counter"].e.counter === 250 &&
+    fx["number-counter"].e.text === "250",
+    JSON.stringify(fx["number-counter"].m));
+  check("title fx: glitch amplitude decays to clean at settle",
+    fx["glitch"].s.glitch === 1 && fx["glitch"].m.glitch > 0 && fx["glitch"].m.glitch < 1 &&
+    fx["glitch"].e.glitch === 0,
+    JSON.stringify(fx["glitch"].m));
+  const ez = fxMath.ez;
+  check("title fx: easings order correctly at midpoint (ease-in < linear < ease-out)",
+    ez["ease-in"] < ez["linear"] && ez["linear"] < ez["ease-out"] &&
+    Math.abs(ez["ease-in-out"] - 0.5) < 0.02 && ez["ease"] > 0 && ez["ease"] < 1,
+    JSON.stringify(ez));
+
+  // Drive the real UI with the post's example recipe.
+  await ev(() => {
+    document.getElementById("titleText").value = "Dr. Roberto Feliz";
+    document.getElementById("titleSub").value = "Medical Director, Boston Pain Clinic";
+    document.getElementById("titleEffect").value = "mask-reveal";
+    document.getElementById("titleDuration").value = "0.5";
+    document.getElementById("titleEasing").value = "ease-out";
+    document.getElementById("titleShowBtn").click();
+  });
+  await sleep(900); // let the 0.5s effect settle
+  const shownState = await ev(() => ({
+    visible: window.titleLayer.visible,
+    state: document.getElementById("titleState").textContent,
+    progress: window.titleAnimState(performance.now()).progress,
+  }));
+  check("title: Show displays the title and reports the recipe in the state line",
+    shownState.visible === true && shownState.progress === 1 &&
+    /shown — Mask reveal, 0\.5s, ease-out/.test(shownState.state),
+    JSON.stringify(shownState));
+
+  const isNavy = (c) => c[0] < 60 && c[1] < 80 && c[2] > 40 && c[2] < 110 && c[2] > c[0];
+  const barCol = await programColor(0.10, 0.925, 0.15, 0.02);
+  check("title: lower-third bar is painted on the program canvas (navy)",
+    isNavy(barCol), JSON.stringify(barCol));
+
+  const titleTake = await recordTake(2);
+  const titleFrame = await frameColorAt(titleTake.find(t => t.isVideo).url, 1, 0.10, 0.925, 0.15, 0.02);
+  check("title: lower-third is in the recorded program video, not just preview",
+    isNavy(titleFrame.col), JSON.stringify(titleFrame));
+
+  await ev(() => document.getElementById("titleReplayBtn").click());
+  const replayProg = await ev(() => window.titleAnimState(performance.now()).progress);
+  check("title: Replay restarts the effect from the beginning",
+    replayProg < 0.5, `progress=${replayProg}`);
+
+  await ev(() => document.getElementById("titleHideBtn").click());
+  await sleep(400);
+  const hiddenState = await ev(() => ({
+    visible: window.titleLayer.visible,
+    state: document.getElementById("titleState").textContent,
+  }));
+  const afterHideCol = await programColor(0.10, 0.925, 0.15, 0.02);
+  check("title: Hide removes the lower-third and restores the cameras",
+    hiddenState.visible === false && hiddenState.state === "Title: hidden." && isRed(afterHideCol),
+    JSON.stringify(hiddenState) + " col=" + JSON.stringify(afterHideCol));
+
   // ===== 25. DISK RECORDING (DrMorgan 2026-11-29: "Cannot record in
   // the memory. It has to record in a hard drive."): chunks stream to
   // disk as they arrive (no RAM accumulation), a reload mid-take
