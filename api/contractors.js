@@ -516,6 +516,36 @@ async function sendPartnerEmail(payload) {
   }
 }
 
+/* Office event notifications (Nov 30, 2026): the office learns
+   about portal events as they happen — partner registration
+   completed, the Contractor Referral Agreement signed, the CNDA
+   signed, partner credentials set, a client registered by a
+   partner. Same Resend channel and sender as the sign-up
+   notification, to the same office inbox. Fire-and-forget
+   discipline: sendPartnerEmail never throws and the result is
+   ignored, so a failed notification can never fail the partner's
+   action. Facts only — partner name, email, client business,
+   timestamps. Never a token, a password, or a link. */
+async function notifyOffice(event, lines) {
+  const text = [
+    `IEC Partner Portal event — ${event}.`,
+    '',
+    ...lines,
+    '',
+    `Time (UTC): ${new Date().toISOString()}`,
+    '',
+    'Work it from the Desk Partners admin.',
+    '',
+    SIGNUP_SIGNATURE_TEXT
+  ].join('\n');
+  return sendPartnerEmail({
+    from: SIGNUP_MAIL_FROM,
+    to: [SIGNUP_NOTIFY_TO],
+    subject: `IEC Partner Portal — ${event}`,
+    text
+  }).catch(() => ({ sent: false, reason: 'send_failed' }));
+}
+
 async function sendInvitationEmail(c, activationUrl) {
   return sendPartnerEmail(buildInvitationEmail(c, activationUrl));
 }
@@ -1480,6 +1510,14 @@ export default async function handler(req, res) {
       phone, addressStreet, addressCity, addressState, addressZip, website
     });
     const fresh = await readContractorById(c.id);
+    await notifyOffice('Partner registration completed', [
+      `Partner: ${name}`,
+      `Email: ${c.email}`,
+      `Company: ${company || '—'}`,
+      `Registration type: ${type}`,
+      `Phone: ${phone}`,
+      'Next step: the Contractor Referral Agreement and the CNDA signatures.'
+    ]);
     return json(res, {
       ok: true, registrationType: type,
       contractor: publicContractor(fresh || c)
@@ -1556,6 +1594,13 @@ export default async function handler(req, res) {
       agreementAcceptedVersion: version,
       agreementAcceptedVia: 'portal'
     });
+    await notifyOffice('Contractor Referral Agreement signed', [
+      `Partner: ${c.name}`,
+      `Email: ${c.email}`,
+      `Signed as: ${typedName}`,
+      `Agreement version: ${version}`,
+      `CNDA status: ${c.ndaStatus === 'signed' ? 'signed — both signatures stand' : 'pending'}`
+    ]);
     return json(res, {
       ok: true, alreadySigned: false, agreementStatus: 'signed',
       ndaStatus: c.ndaStatus, version,
@@ -1611,6 +1656,13 @@ export default async function handler(req, res) {
       ndaAcceptedVia: 'portal',
       ndaVersion: version
     });
+    await notifyOffice('CNDA signed', [
+      `Partner: ${c.name}`,
+      `Email: ${c.email}`,
+      `Signed as: ${typedName}`,
+      `CNDA version: ${version}`,
+      `Agreement status: ${(c.agreementStatus || 'pending') === 'signed' ? 'signed — both signatures stand' : 'pending'}`
+    ]);
     return json(res, {
       ok: true, alreadySigned: false, ndaStatus: 'signed',
       agreementStatus: c.agreementStatus || 'pending', version,
@@ -2102,6 +2154,11 @@ export default async function handler(req, res) {
       passwordHash: hash, passwordSalt: salt,
       credentialsSetAt: new Date().toISOString()
     });
+    await notifyOffice('Partner credentials set — portal activated', [
+      `Partner: ${c.name}`,
+      `Email: ${c.email}`,
+      `Username: ${username}`
+    ]);
     return json(res, { ok: true, username });
   }
 
@@ -2279,6 +2336,14 @@ export default async function handler(req, res) {
       source: 'partner-entered', attributionStatus: 'credited',
       partnerCode: c.clientCode || ''
     });
+    await notifyOffice('New client registered by a partner', [
+      `Partner: ${c.name}`,
+      `Partner email: ${c.email}`,
+      `Client business: ${businessName}`,
+      `Client owner: ${ownerName}`,
+      `Industry: ${industry}`,
+      `Desk staff band: ${deskStaffBand}`
+    ]);
     return json(res, { ok: true, referralId: id, clientId: id, status: 'registered', pipelineStatus: 'added' });
   }
 

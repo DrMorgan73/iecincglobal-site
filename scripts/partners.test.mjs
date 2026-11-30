@@ -385,24 +385,27 @@ console.log('invitation email');
   await call('POST', 'register', { cookie: null, body: { name: 'Omar Farouk', email: 'omar@example.test', company: 'Omar Ventures LLC' } });
   const omar = await storeMod.readContractorByEmail('omar@example.test');
 
+  // Office event notifications (Nov 30, 2026) may already sit in
+  // RESEND.calls from the earlier flows — count from a snapshot.
+  const callsBefore = RESEND.calls.length;
   const noDesk = await call('POST', 'send-invitation', { cookie: null, body: { contractorId: omar.id } });
   check('send-invitation refuses without a Desk session (401)',
-    noDesk.statusCode === 401 && RESEND.calls.length === 0, noDesk.payload);
+    noDesk.statusCode === 401 && RESEND.calls.length === callsBefore, noDesk.payload);
   const badId = await call('POST', 'send-invitation', { cookie: deskCookie(), body: { contractorId: 'no-such-id' } });
   check('send-invitation for a missing record -> 404, nothing sent',
-    badId.statusCode === 404 && RESEND.calls.length === 0, badId.payload);
+    badId.statusCode === 404 && RESEND.calls.length === callsBefore, badId.payload);
 
   const sent = await call('POST', 'send-invitation', { cookie: deskCookie(), body: { contractorId: omar.id } });
   check('office emails the invitation (200, from info@)',
     sent.statusCode === 200 && sent.payload.ok && sent.payload.emailed === true
     && sent.payload.from === 'info@iecincglobal.com', sent.payload);
   check('exactly one email went out, to the partner, from info@',
-    RESEND.calls.length === 1 && RESEND.calls[0].from === 'IEC, Inc. <info@iecincglobal.com>'
-    && JSON.stringify(RESEND.calls[0].to) === JSON.stringify(['omar@example.test'])
-    && RESEND.calls[0].subject === 'Your IEC Partner Portal invitation', RESEND.calls[0] && RESEND.calls[0].from);
+    RESEND.calls.length === callsBefore + 1 && RESEND.calls[callsBefore].from === 'IEC, Inc. <info@iecincglobal.com>'
+    && JSON.stringify(RESEND.calls[callsBefore].to) === JSON.stringify(['omar@example.test'])
+    && RESEND.calls[callsBefore].subject === 'Your IEC Partner Portal invitation', RESEND.calls[callsBefore] && RESEND.calls[callsBefore].from);
   check('the emailed link is the link the response reports (record\u2019s own current link)',
-    !!sent.payload.activationUrl && RESEND.calls[0].text.includes(sent.payload.activationUrl)
-    && RESEND.calls[0].html.includes(sent.payload.activationUrl.replace(/&/g, '&amp;')));
+    !!sent.payload.activationUrl && RESEND.calls[callsBefore].text.includes(sent.payload.activationUrl)
+    && RESEND.calls[callsBefore].html.includes(sent.payload.activationUrl.replace(/&/g, '&amp;')));
   const omarAfter = await storeMod.readContractorById(omar.id);
   check('provenance recorded on success (sent-at + from info@)',
     !!omarAfter.invitationSentAt && omarAfter.invitationFrom === 'info@iecincglobal.com', omarAfter);
