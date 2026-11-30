@@ -57,10 +57,13 @@ export async function verifyPasswordHash(secret, salt, expectedHash, password) {
 }
 
 /* The desk_session cookie, byte-identical to the one api/desk-login.js
-   has always issued (username.exp.hmac, 7 days, HttpOnly). */
+   has always issued (username.exp.hmac, 7 days, HttpOnly). Since
+   Nov 30, 2026 it also carries Domain=.iecincglobal.com (Suite SSO:
+   the one gatekeeper session must reach partners.iecincglobal.com
+   so the Partner Portal admin opens with no inner sign-in). */
 export async function sessionCookie(username, secret) {
   const exp = Math.floor(Date.now() / 1000) + 7 * 24 * 3600;
   const sig = await hmacHex(secret, username + '.' + exp);
   return 'desk_session=' + username + '.' + exp + '.' + sig +
-    '; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax; Secure';
+    '; Path=/; Domain=.iecincglobal.com; Max-Age=604800; HttpOnly; SameSite=Lax; Secure';
 }

@@ -2090,6 +2090,22 @@ export default async function handler(req, res) {
     if (sc && (sc.sessionEpoch || 0) === parsed.epoch) contractorId = sc.id;
   }
   const isAdmin = validDeskSession(req);
+  /* Suite SSO bridge (Nov 30, 2026 — DrMorgan's order: one
+     gatekeeper password, no sign-in inside the Suite): a valid
+     Desk session with NO partner session resolves to IEC's own
+     admin account (role 'admin') and nothing else, so the Suite
+     sign-in opens the portal admin dashboard directly (the Desk
+     cookie now carries Domain=.iecincglobal.com). A partner
+     session always wins when present; a Desk session never
+     resolves to a non-admin contractor; with no admin account
+     on record the request stays unauthorized exactly as before.
+     The bridged identity is the same one the admin account's
+     own portal sign-in produces — every downstream gate
+     (signatures, codes, admin-only views) applies unchanged. */
+  if (!contractorId && isAdmin) {
+    const office = ((await listContractors()) || []).find(c => isAdminAccount(c));
+    if (office) contractorId = office.id;
+  }
   /* Portal admin session (Nov 23, 2026 — DrMorgan's order: the
      full dashboard inside the portal): IEC's own admin account
      (role 'admin') holds the SAME office authority in-portal as

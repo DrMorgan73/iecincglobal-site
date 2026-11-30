@@ -78,7 +78,7 @@ export default async function handler(req) {
   const exp = Math.floor(Date.now() / 1000) + 7 * 24 * 3600; // 7 days
   const sig = await hmacHex(secret, username + '.' + exp);
   const cookie = 'desk_session=' + username + '.' + exp + '.' + sig +
-    '; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax; Secure';
+    '; Path=/; Domain=.iecincglobal.com; Max-Age=604800; HttpOnly; SameSite=Lax; Secure';
 
   return new Response(JSON.stringify({ ok: true }), {
     status: 200,
