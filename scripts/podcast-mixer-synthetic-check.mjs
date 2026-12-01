@@ -506,7 +506,7 @@ try {
   // ===== 1. Cameras on =====
   for (let i = 0; i < 3; i++) {
     await setSelect(`document.querySelectorAll(".cam-card select")[${i}]`, ["cam-a", "cam-b", "cam-c"][i]);
-    await ev((idx) => document.querySelectorAll(".cam-card button")[idx].click(), i);
+    await ev((idx) => document.querySelectorAll("#camList .cam-card")[idx].querySelector("button").click(), i);
     await sleep(500);
   }
   const camStates = await ev(() => [...document.querySelectorAll("#camList .cam-card video")].map(v => ({ has: !!v.srcObject, w: v.videoWidth, paused: v.paused })));
@@ -1842,9 +1842,9 @@ try {
   for (let i = 0; i < 3; i++) {
     // The cam button toggles: stop first if live, then enable on the known device.
     const live = await ev((idx) => !!document.querySelectorAll("#camList .cam-card video")[idx].srcObject, i);
-    if (live) { await ev((idx) => document.querySelectorAll(".cam-card button")[idx].click(), i); await sleep(300); }
+    if (live) { await ev((idx) => document.querySelectorAll("#camList .cam-card")[idx].querySelector("button").click(), i); await sleep(300); }
     await setSelect(`document.querySelectorAll(".cam-card select")[${i}]`, ["cam-a", "cam-b", "cam-c"][i]);
-    await ev((idx) => document.querySelectorAll(".cam-card button")[idx].click(), i);
+    await ev((idx) => document.querySelectorAll("#camList .cam-card")[idx].querySelector("button").click(), i);
     await sleep(500);
   }
   await clickText("Single");
@@ -2356,6 +2356,240 @@ try {
     syncRes19.backend === "opfs-sync" && syncRes19.size > 0 && syncRes19.g300 > 0.004 && errs19.length === 0,
     JSON.stringify(syncRes19) + ` errs=${errs19.length}`);
   await page19.close();
+
+  // ===== 26. Editroom functions: commands, Magic Auto-Setup, lock /
+  // visibility / fades / waveforms, ducking, timeline markers,
+  // sequence presets, export presets, MixerAPI + postMessage bridge =====
+  const page20 = await browser.newPage();
+  const errs20 = [];
+  page20.on("pageerror", (e) => errs20.push(e.message));
+  await page20.evaluateOnNewDocument(INJECT);
+  await page20.goto("http://127.0.0.1:8931/desk/podcast-mixer.html", { waitUntil: "networkidle0" });
+  await sleep(600);
+  await page20.evaluate(() => window.takesLoaded);
+  const ev20 = (fn, ...args) => page20.evaluate(fn, ...args);
+
+  // 26a. API surface + command parser (API and UI paths)
+  const apiRes = await ev20(async () => {
+    const tools = window.MixerAPI.listTools();
+    const r1 = await window.MixerAPI.runCommand("mute host");
+    const r2 = await window.MixerAPI.runCommand("set guest to -3 db");
+    const r3 = await window.MixerAPI.runCommand("layout split");
+    const r4 = await window.MixerAPI.runCommand("frobnicate the wombat");
+    const st = window.MixerAPI.getState();
+    return {
+      toolCount: tools.length,
+      schemasOk: tools.every(t => t.name && t.inputSchema && t.inputSchema.type === "object"),
+      r1ok: r1.ok, r2ok: r2.ok, r3ok: r3.ok, r4ok: r4.ok,
+      hostMuted: st.channels[0].muted, guestDb: st.channels[1].faderDb, layout: st.layout,
+    };
+  });
+  check("editroom: MixerAPI lists 20+ MCP-shaped tools; commands drive real state; unknown command refused honestly",
+    apiRes.toolCount >= 20 && apiRes.schemasOk && apiRes.r1ok && apiRes.r2ok && apiRes.r3ok && apiRes.r4ok === false &&
+    apiRes.hostMuted === true && apiRes.guestDb === -3 && apiRes.layout === "split",
+    JSON.stringify(apiRes));
+  await page20.type("#cmdInput", "unmute host");
+  await page20.click("#cmdRun");
+  await sleep(400);
+  const uiCmd = await ev20(() => ({
+    hostMuted: window.MixerAPI.getState().channels[0].muted,
+    logEntries: document.querySelectorAll(".cmd-entry").length,
+  }));
+  check("editroom: typed command in the Command panel runs and logs",
+    uiCmd.hostMuted === false && uiCmd.logEntries >= 5, JSON.stringify(uiCmd));
+
+  // 26b. Lock + fades
+  const lockRes = await ev20(async () => {
+    await window.MixerAPI.callTool("set_lock", { channel: "host", locked: true });
+    const fader = document.querySelectorAll(".strip")[0].querySelector('input[aria-label="Channel fader"]');
+    const lockedDisabled = fader.disabled;
+    await window.MixerAPI.callTool("set_lock", { channel: "host", locked: false });
+    return { lockedDisabled, unlockedEnabled: !fader.disabled };
+  });
+  check("editroom: Lock disables the strip's controls; unlock restores them",
+    lockRes.lockedDisabled === true && lockRes.unlockedEnabled === true, JSON.stringify(lockRes));
+  await ev20(() => window.MixerAPI.callTool("fade_channel", { channel: "music", direction: "out", seconds: 1 }));
+  await sleep(1600);
+  const fadeOutDb = await ev20(() => window.MixerAPI.getState().channels[2].faderDb);
+  await ev20(() => window.MixerAPI.callTool("fade_channel", { channel: "music", direction: "in", seconds: 1 }));
+  await sleep(1600);
+  const fadeInDb = await ev20(() => window.MixerAPI.getState().channels[2].faderDb);
+  check("editroom: Fade Out rides the music fader to −60 dB; Fade In returns to 0 dB",
+    fadeOutDb <= -55 && fadeInDb >= -1, `out=${fadeOutDb} in=${fadeInDb}`);
+  await ev20(() => window.MixerAPI.callTool("set_fader", { channel: "music", db: -10 }));
+
+  // 26c. Camera visibility + sequence preset
+  await ev20(() => {
+    const sel = document.querySelectorAll(".cam-card select")[0];
+    sel.value = "cam-a"; sel.dispatchEvent(new Event("change", { bubbles: true }));
+    document.querySelectorAll("#camList .cam-card")[0].querySelector("button").click();
+    const sel2 = document.querySelectorAll(".cam-card select")[1];
+    sel2.value = "cam-b"; sel2.dispatchEvent(new Event("change", { bubbles: true }));
+    document.querySelectorAll("#camList .cam-card")[1].querySelector("button").click();
+  });
+  await sleep(1200);
+  const visRes = await ev20(async () => {
+    const before = window.liveCams().length;
+    await window.MixerAPI.callTool("set_camera_visibility", { camera: 2, hidden: true });
+    const hiddenCount = window.liveCams().length;
+    await window.MixerAPI.callTool("set_camera_visibility", { camera: 2, hidden: false });
+    return { before, hiddenCount, restored: window.liveCams().length };
+  });
+  check("editroom: Hide from program removes a live camera from the composite; Show restores it",
+    visRes.before === 2 && visRes.hiddenCount === 1 && visRes.restored === 2, JSON.stringify(visRes));
+  await ev20(() => window.MixerAPI.callTool("set_sequence", { width: 1280, height: 720, fps: 30 }));
+  await sleep(300);
+  const seqCanvas = await ev20(() => [document.getElementById("program").width, document.getElementById("program").height]);
+  const seqTake = await recordOnPage(page20, 2);
+  const seqVideo = await ev20(async (id) => {
+    const f = await window.readStoredTrack(id, "video");
+    const v = document.createElement("video");
+    v.muted = true; v.src = URL.createObjectURL(f);
+    await new Promise(r => { v.onloadedmetadata = r; setTimeout(r, 3000); });
+    return { w: v.videoWidth, h: v.videoHeight };
+  }, seqTake.id);
+  check("editroom: sequence preset 1280×720 resizes the program canvas and the recorded video",
+    eq(seqCanvas, [1280, 720]) && seqVideo.w === 1280 && seqVideo.h === 720,
+    `canvas=${JSON.stringify(seqCanvas)} video=${JSON.stringify(seqVideo)}`);
+  await ev20(() => window.MixerAPI.callTool("set_sequence", { width: 1920, height: 1080, fps: 30 }));
+
+  // 26d. Ducking: music (200 Hz file) rides under the voice (300 Hz mic)
+  await enableMicOn(page20, 0, "mic-a");
+  const musicInput = await page20.$('input[aria-label="Load an audio file for the music channel"]');
+  await musicInput.uploadFile(wavPath);
+  await sleep(800);
+  await ev20(() => {
+    const strip = document.querySelectorAll(".strip")[2];
+    [...strip.querySelectorAll("button")].find(b => b.textContent === "Play").click();
+  });
+  await sleep(500);
+  await ev20(() => window.MixerAPI.callTool("set_ducking", { on: false }));
+  const duckOffTake = await recordOnPage(page20, 3);
+  const duckOff = await analyzeAudioOn(page20, duckOffTake.rows.find(r => r.label === "Master mix").url);
+  await ev20(() => window.MixerAPI.callTool("set_ducking", { on: true, amountDb: 18 }));
+  const duckOnTake = await recordOnPage(page20, 3);
+  const duckOn = await analyzeAudioOn(page20, duckOnTake.rows.find(r => r.label === "Master mix").url);
+  check("editroom: ducking rides the music (200 Hz) down under the voice (300 Hz) in the recorded master",
+    duckOff.g300 > 0.004 && duckOn.g300 > 0.004 && duckOff.rms0 > 0 && duckOn.rms0 < duckOff.rms0 * 0.85,
+    `off rms=${duckOff.rms0.toFixed(3)} on rms=${duckOn.rms0.toFixed(3)} g300 off=${duckOff.g300.toFixed(3)} on=${duckOn.g300.toFixed(3)}`);
+  await ev20(() => {
+    const strip = document.querySelectorAll(".strip")[2];
+    [...strip.querySelectorAll("button")].find(b => b.textContent === "Pause")?.click();
+  });
+
+  // 26e. Timeline markers land in the take metadata
+  await ev20(() => document.getElementById("recBtn").click());
+  await sleep(600);
+  await ev20(async () => {
+    await window.MixerAPI.callTool("fire_pad", { pad: "Ding" });
+    await window.MixerAPI.callTool("set_layout", { layout: "pip" });
+    await window.MixerAPI.callTool("add_marker", { label: "section 26 note" });
+  });
+  await sleep(1200);
+  const groupsBefore26 = await ev20(() => document.querySelectorAll("#takes .take-group").length);
+  await ev20(() => document.getElementById("recBtn").click());
+  for (let i = 0; i < 40; i++) {
+    if (await ev20(() => document.querySelectorAll("#takes .take-group").length) > groupsBefore26) break;
+    await sleep(300);
+  }
+  const markerRes = await ev20(async () => {
+    const metas = await window.listStoredTakes();
+    const m = metas[metas.length - 1];
+    return {
+      takeNum: m.takeNum, id: m.id,
+      markers: (m.markers || []).map(x => x.kind + ":" + x.label),
+      tlLanes: Object.keys(window.tlHistory || {}).length,
+      tlSamples: (window.tlHistory && window.tlHistory.master || []).length,
+    };
+  });
+  check("editroom: pads/layout/notes during a take are saved as markers in the take; timeline lanes are sampling",
+    markerRes.markers.length >= 4 && markerRes.markers.some(x => x.startsWith("pad:")) &&
+    markerRes.markers.some(x => x.startsWith("layout:")) && markerRes.markers.some(x => x.includes("section 26 note")) &&
+    markerRes.tlLanes >= 4 && markerRes.tlSamples > 10,
+    JSON.stringify(markerRes));
+
+  // 26f. Export presets: −14 LUFS WAV mixdown (real download) + stems
+  const { readdirSync, statSync, readFileSync: readFs } = await import("node:fs");
+  const dlDir = mkdtempSync(join(tmpdir(), "mixer-dl-"));
+  const cdp20 = await page20.createCDPSession();
+  await cdp20.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dlDir, eventsEnabled: true });
+  const srcRms = await ev20(async (id) => {
+    const f = await window.readStoredTrack(id, "master");
+    const buf = await window.__probe.decode(URL.createObjectURL(f));
+    return window.__probe.rms(buf, 0);
+  }, markerRes.id);
+  const expRes = await ev20((n) => window.MixerAPI.callTool("export_take", { preset: "mix", take: n }), markerRes.takeNum);
+  let wavFile = null;
+  for (let i = 0; i < 30; i++) {
+    const files = readdirSync(dlDir).filter(f => f.endsWith(".wav"));
+    if (files.length) { wavFile = join(dlDir, files[0]); break; }
+    await sleep(300);
+  }
+  let wavInfo = { ok: false };
+  if (wavFile) {
+    const b = readFs(wavFile);
+    const n = Math.floor((b.length - 44) / 2);
+    let sum = 0;
+    for (let i = 0; i < n; i++) { const v = b.readInt16LE(44 + i * 2) / 32768; sum += v * v; }
+    wavInfo = {
+      ok: b.toString("ascii", 0, 4) === "RIFF" && b.toString("ascii", 8, 12) === "WAVE",
+      size: statSync(wavFile).size,
+      rmsDb: 20 * Math.log10(Math.sqrt(sum / n) || 1e-9),
+    };
+  }
+  const srcRmsDb = 20 * Math.log10(srcRms || 1e-9);
+  check("editroom: Export mix WAV downloads a real WAV; gain matches measured LUFS → −14 (RMS shift = applied gain)",
+    expRes.ok === true && typeof expRes.measuredLufs === "number" && wavInfo.ok && wavInfo.size > 10000 &&
+    Math.abs((wavInfo.rmsDb - srcRmsDb) - expRes.appliedGainDb) < 1.5,
+    `exp=${JSON.stringify(expRes)} wav=${JSON.stringify(wavInfo)} srcRmsDb=${srcRmsDb.toFixed(1)}`);
+  const stemsRes = await ev20((n) => window.MixerAPI.callTool("export_take", { preset: "stems", take: n }), markerRes.takeNum);
+  await sleep(800);
+  const stemFiles = readdirSync(dlDir).filter(f => f.endsWith(".wav"));
+  check("editroom: Export stems WAV writes one WAV per audio track",
+    stemsRes.ok === true && stemsRes.files.length >= 2 && stemFiles.length >= 3,
+    `stems=${JSON.stringify(stemsRes)} files=${stemFiles.join(",")}`);
+
+  // 26g. postMessage bridge (the surface an embedding agent uses)
+  const pmRes = await ev20(() => new Promise((resolve) => {
+    const to = setTimeout(() => resolve({ timeout: true }), 4000);
+    window.addEventListener("message", function h(e) {
+      if (e.data && e.data.type === "mixer:tool-result" && e.data.id === "s26") {
+        clearTimeout(to); window.removeEventListener("message", h); resolve(e.data.result);
+      }
+    });
+    window.postMessage({ type: "mixer:tool-call", id: "s26", name: "set_fader", args: { channel: "guest", db: -8 } }, "*");
+  }));
+  const guestDbAfterPm = await ev20(() => window.MixerAPI.getState().channels[1].faderDb);
+  check("editroom: postMessage tool-call bridge executes and replies",
+    pmRes.ok === true && guestDbAfterPm === -8, `pm=${JSON.stringify(pmRes)} guestDb=${guestDbAfterPm}`);
+  await page20.close();
+
+  // 26h. Magic Auto-Setup on a fresh page
+  const page21 = await browser.newPage();
+  const errs21 = [];
+  page21.on("pageerror", (e) => errs21.push(e.message));
+  await page21.evaluateOnNewDocument(INJECT);
+  await page21.goto("http://127.0.0.1:8931/desk/podcast-mixer.html", { waitUntil: "networkidle0" });
+  await sleep(600);
+  await page21.evaluate(() => window.takesLoaded);
+  await page21.evaluate(() => window.MixerAPI.callTool("magic_setup", {}));
+  await sleep(3500);
+  const magicRes = await page21.evaluate(() => {
+    const st = window.MixerAPI.getState();
+    return {
+      voicesLive: st.channels.filter(c => c.kind === "voice" && c.hasSource).length,
+      camsLive: st.cameras.filter(c => c.live).length,
+      ducking: st.ducking.on, layout: st.layout,
+      voiceDb: st.channels.filter(c => c.kind === "voice").map(c => c.faderDb),
+      errs: 0,
+    };
+  });
+  check("editroom: Magic Auto-Setup brings up both mics + cameras, ducking on, split layout, broadcast levels",
+    magicRes.voicesLive === 2 && magicRes.camsLive >= 2 && magicRes.ducking === true &&
+    magicRes.layout === "split" && magicRes.voiceDb.every(d => d === -6) && errs21.length === 0,
+    JSON.stringify(magicRes) + ` errs=${errs21.length}`);
+  await page21.close();
+  check("editroom: no page errors on the Editroom test pages", errs20.length === 0, errs20.slice(0, 3).join(" | "));
 
   check("no console/page errors across full run", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));
 } catch (err) {

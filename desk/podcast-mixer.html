@@ -302,7 +302,27 @@
       .wslot-status.live { color: var(--ok); font-weight: 600; }
       .wslot-link { font-size: 12px; color: var(--ink-faint); font-family: "IBM Plex Mono", monospace; word-break: break-all; }
       .cam-thumb .tag.waiting { background: rgba(0,0,0,.6); color: var(--warn); }
-    </style>
+      /* Editroom functions (2026-12-01) */
+    .cmd-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .cmd-row input[type="text"] { flex: 1 1 280px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line, #2a3444); background: var(--panel2, #131a26); color: inherit; font-size: 15px; }
+    .cmd-log { margin-top: 10px; max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+    .cmd-entry { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border-radius: 8px; background: var(--panel2, #131a26); border: 1px solid var(--line, #2a3444); font-size: 13px; white-space: pre-wrap; }
+    .cmd-entry.bad { border-color: #7a3a34; }
+    .cmd-in { font-weight: 700; }
+    .cmd-out { opacity: .85; }
+    .tl-canvas { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line, #2a3444); background: #10161f; }
+    .marker-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 120px; overflow-y: auto; font-size: 13px; }
+    .marker-list li { padding: 3px 8px; border-bottom: 1px solid var(--line, #2a3444); }
+    .mk-t { font-variant-numeric: tabular-nums; opacity: .7; margin-right: 6px; }
+    .seq-grid { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin-bottom: 8px; }
+    .duck-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    .duck-row input[type="range"] { width: 160px; }
+    .strip.locked { opacity: .72; }
+    .track-extras { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+    .track-extras .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .track-extras .btn.on { border-color: var(--accent, #e8b13c); color: var(--accent, #e8b13c); }
+    .wave-canvas { width: 100%; height: 36px; border-radius: 6px; background: #10161f; border: 1px solid var(--line, #2a3444); }
+  </style>
   </head>
   <body>
     <div class="transport">
@@ -367,6 +387,57 @@
       </section>
 
       <section class="console" id="console" aria-label="Mixer console"></section>
+
+      <section class="panel" aria-label="Command">
+        <h2>Command — Describe What You Want</h2>
+        <p class="hint">Type or say it and the mixer does it: “mute host”, “layout split”, “play intro”, “fade out music over 3 seconds”, “record”. Media is found in the bin by name — no hunting through clips. Type “help” for the full list. External agents can drive the same commands through the MixerAPI (MCP server: scripts/podcast-mixer-mcp.mjs).</p>
+        <div class="cmd-row">
+          <input id="cmdInput" type="text" placeholder="Describe what you want…" aria-label="Mixer command" autocomplete="off" />
+          <button class="btn primary" id="cmdRun" type="button">Run</button>
+          <button class="btn" id="cmdMic" type="button">Voice</button>
+          <button class="btn" id="magicBtn" type="button" title="One click: assigns mics and cameras, applies presets and levels, turns on ducking, loads intro music">Magic Auto-Setup</button>
+        </div>
+        <div id="cmdLog" class="cmd-log" aria-live="polite"></div>
+      </section>
+
+      <section class="panel" aria-label="Session timeline">
+        <h2>Session Timeline</h2>
+        <p class="hint">Live per-track levels for the last 60 seconds. Markers — pads, titles, layout and camera changes, media plays, and your own “mark …” notes — are saved into each take so the montage step knows exactly where things happened.</p>
+        <canvas id="timelineCanvas" class="tl-canvas" width="1160" height="168"></canvas>
+        <ul id="markerList" class="marker-list"></ul>
+      </section>
+
+      <section class="panel" aria-label="Sequence and export">
+        <h2>Sequence &amp; Export</h2>
+        <div class="seq-grid">
+          <label class="fld"><span>Frame size</span>
+            <select id="seqSize">
+              <option value="1920x1080" selected>1920×1080 (1080p)</option>
+              <option value="1280x720">1280×720 (720p)</option>
+              <option value="3840x2160">3840×2160 (4K)</option>
+              <option value="1080x1920">1080×1920 (vertical)</option>
+              <option value="1080x1080">1080×1080 (square)</option>
+            </select>
+          </label>
+          <label class="fld"><span>Frame rate</span>
+            <select id="seqFps">
+              <option value="24">24 fps</option>
+              <option value="25">25 fps</option>
+              <option value="30" selected>30 fps</option>
+              <option value="60">60 fps</option>
+            </select>
+          </label>
+          <button class="btn primary" id="seqApply" type="button">Apply sequence</button>
+          <span class="kv">Now: <b id="seqNow">1920×1080 · 30 fps</b></span>
+        </div>
+        <p class="hint">Export presets are on each take below: <b>Export mix WAV (−14 LUFS)</b> loudness-normalizes the master mix (BS.1770-style gated measurement); <b>Export stems WAV</b> writes one WAV per track. Program video downloads exactly as recorded — this single-file app does not transcode video.</p>
+        <div class="duck-row">
+          <label class="switch"><input type="checkbox" id="duckToggle" /> Duck music under voices</label>
+          <input type="range" id="duckAmount" min="3" max="30" step="1" value="18" aria-label="Ducking amount" />
+          <span class="kv" id="duckAmountVal">−18 dB</span>
+          <span class="kv" id="duckNow"></span>
+        </div>
+      </section>
 
       <section class="panel" aria-label="Media bin">
         <h2>Media Bin</h2>
@@ -678,6 +749,7 @@
         label: function () { return strip.querySelector(".strip-name").value || name; }
       };
       channels.push(ch);
+      ch.el = strip;
 
       /* Source */
       var srcSec = section(body, "Input");
@@ -964,6 +1036,7 @@
         hasSource: false, label: function () { return "Music / File"; }
       };
       channels.push(ch);
+      ch.el = strip;
 
       var sec = section(body, "Audio file");
       var fileRow = document.createElement("div"); fileRow.className = "file-row";
@@ -1068,13 +1141,15 @@
         soloBtn.classList.toggle("solo-on", ch.solo);
         refreshAllFaders();
       });
+      buildTrackExtras(body, ch);
     }
 
     function anySolo() { return channels.some(function (c) { return c.solo; }); }
     function applyFader(ch) {
       if (!ch.nodes) return;
       var audible = !ch.muted && (!anySolo() || ch.solo);
-      var target = audible ? dbToLin(ch.faderDb) : 0;
+      var duckDb = ch.kind === "music" && typeof duck !== "undefined" && duck ? duck.cur : 0;
+      var target = audible ? dbToLin(ch.faderDb - duckDb) : 0;
       ch.nodes.fader.gain.setTargetAtTime(target, AC.currentTime, 0.02);
     }
     function refreshAllFaders() { channels.forEach(applyFader); }
@@ -1329,6 +1404,7 @@
           b.classList.add("playing");
           setTimeout(function () { b.classList.remove("playing"); }, 450);
           p.play();
+          addMarker("pad", p.name);
         });
         wrap.appendChild(b);
       });
@@ -2083,7 +2159,8 @@
            live voice channel. */
         var specs = [];
         if (anyCameraLive() && programCanvas.captureStream) {
-          var vStream = programCanvas.captureStream(30);
+          applyPendingSequence();
+          var vStream = programCanvas.captureStream(seqFps);
           master.recDest.stream.getAudioTracks().forEach(function (t) { vStream.addTrack(t); });
           specs.push({ key: "video", label: "Program video", kind: "video", stream: vStream });
         }
@@ -2212,6 +2289,7 @@
         await persistMeta(currentTake).catch(function () {});
         takeCount = takeNum;
         recSet = items;
+        addMarker("record", "Take " + takeNum + " started");
         pending = items.length;
         items.forEach(function (i) { i._armed = true; });
         recStart = AC.currentTime; recBase = 0; recElapsed = 0; paused = false;
@@ -2532,7 +2610,7 @@
       head.className = "group-head";
       var durTxt = (meta.duration == null) ? "interrupted" : fmtTime(meta.duration);
       var locTxt = meta.backend === "file" ? " · saved to your chosen file(s)" : " · on this computer's disk";
-      head.innerHTML = "<b>Take " + meta.takeNum + '</b><span class="group-meta">' + durTxt + " · " + meta.tracks.length + (meta.tracks.length === 1 ? " track" : " tracks") + locTxt + "</span>" +
+      head.innerHTML = "<b>Take " + meta.takeNum + '</b><span class="group-meta">' + durTxt + " · " + meta.tracks.length + (meta.tracks.length === 1 ? " track" : " tracks") + ((meta.markers && meta.markers.length) ? " · " + meta.markers.length + " markers" : "") + locTxt + "</span>" +
         (meta.recovered ? '<span class="badge-recovered">Recovered</span>' : "") +
         '<span class="spacer"></span>';
       var delBtn = document.createElement("button");
@@ -2550,6 +2628,19 @@
         });
       });
       head.appendChild(delBtn);
+      [["mix", "Export mix WAV (−14 LUFS)"], ["stems", "Export stems WAV"]].forEach(function (spec) {
+        var xb = document.createElement("button");
+        xb.className = "btn small"; xb.type = "button"; xb.textContent = spec[1];
+        xb.addEventListener("click", function () {
+          xb.disabled = true;
+          exportTake(meta, spec[0]).then(function (r) {
+            xb.disabled = false;
+            showNotice(r.ok ? "<strong>Export done.</strong> " + escHtml(r.message) : "<strong>" + escHtml(r.message) + "</strong>");
+            logCommand({ ok: r.ok, command: "export " + spec[0] + " take " + meta.takeNum, message: r.message });
+          }).catch(function (e) { xb.disabled = false; showNotice("<strong>Export failed</strong> (" + escHtml(e && e.message || e) + ")."); });
+        });
+        head.appendChild(xb);
+      });
       group.appendChild(head);
       /* video first, then master, then channels */
       var order = { video: 0, master: 1 };
@@ -2653,6 +2744,7 @@
       if (meta) {
         meta.state = "finished";
         meta.duration = dur;
+        meta.markers = markers.filter(function (mk) { return mk.takeId === meta.id; });
         items.forEach(function (i) {
           meta.tracks.forEach(function (t) { if (t.key === i.key) t.bytes = i.sink ? i.sink.bytesWritten : 0; });
         });
@@ -2707,7 +2799,7 @@
     var cameras = [];   // { video, stream, card, thumb, tag, sel, btn }
 
     function anyCameraLive() { return cameras.some(function (c) { return !!c.stream; }); }
-    function liveCams() { return cameras.filter(function (c) { return !!c.stream; }); }
+    function liveCams() { return cameras.filter(function (c) { return !!c.stream && !c.hidden; }); }
 
     function buildCameras() {
       var list = document.getElementById("camList");
@@ -2882,9 +2974,7 @@
     }
     document.querySelectorAll("[data-layout]").forEach(function (b) {
       b.addEventListener("click", function () {
-        programLayout = b.getAttribute("data-layout");
-        document.querySelectorAll("[data-layout]").forEach(function (x) { x.classList.toggle("on", x === b); });
-        updateCamTags();
+        setLayout(b.getAttribute("data-layout"));
       });
     });
 
@@ -2939,7 +3029,7 @@
         drawWatermark(W, H);
         return;
       }
-      var main = cameras[mainCamIdx] && cameras[mainCamIdx].stream ? cameras[mainCamIdx] : live[0];
+      var main = cameras[mainCamIdx] && cameras[mainCamIdx].stream && !cameras[mainCamIdx].hidden ? cameras[mainCamIdx] : live[0];
       var others = live.filter(function (c) { return c !== main; });
       if (programLayout === "split" && others.length) {
         drawCover(pctx, main.video, 0, 0, W / 2, H);
@@ -3251,7 +3341,7 @@
          display's 60fps wastes half the work. Throttle the 1080p
          composite to ~30fps; meters/scope still run every frame. */
       var drawNow = performance.now();
-      if (drawNow - lastDraw >= 33) { drawProgram(); lastDraw = drawNow; }
+      if (drawNow - lastDraw >= 1000 / seqFps) { drawProgram(); lastDraw = drawNow; }
       if ((++tickCount % 30) === 0) refreshResLabels();
       if (!AC || !master) return;
       var now = performance.now();
@@ -3273,6 +3363,12 @@
           ch.nodes.gate.gain.value = ch.gateLevel;
         }
       });
+      /* Editroom per-frame work is throttled (waveforms + ducking at
+         ~20 Hz, timeline at ~4 Hz) so the gate/meter loop and the
+         program composite keep their timing headroom. */
+      tlFrame++;
+      if (tlFrame % 3 === 0) { channels.forEach(drawWaveform); updateDucking(); }
+      if (tlFrame % 15 === 0) { tlSample(); drawTimeline(); }
       /* master stereo */
       if (!masterBufL) { masterBufL = new Float32Array(master.aL.fftSize); masterBufR = new Float32Array(master.aR.fftSize); }
       var lb = masterBufL, rb = masterBufR;
@@ -3631,10 +3727,904 @@
       updateCamTags();
     }
 
+    /* ---------------- Editroom functions (added 2026-12-01) ----------------
+       Command input ("describe what you want"), Magic Auto-Setup,
+       per-track lock / camera visibility / waveform / fades, music
+       ducking under voices, a session timeline with markers, sequence
+       presets, export presets (WAV mixdown + stems + loudness
+       normalization), and the MixerAPI agent surface (MCP-shaped tools
+       + postMessage bridge, wrapped by scripts/podcast-mixer-mcp.mjs).
+       Everything below drives the real controls above — same channels,
+       same audio graph, same recording path. No parallel state, no
+       staged behavior. */
+
+    var seqSize = { w: 1920, h: 1080 }, seqFps = 30, pendingSeq = null;
+    var duck = { on: false, amountDb: 18, cur: 0, applied: -1 };
+    var markers = [];
+    var sessionT0 = Date.now();
+    var tlHistory = {};       // laneKey -> [peak 0..1] at 10 Hz, max 600
+    var tlFrame = 0;
+    var TL_MAX = 240; // 60 s at 4 Hz sampling
+
+    function sessionSec() { return (Date.now() - sessionT0) / 1000; }
+    function addMarker(kind, label) {
+      var m = {
+        t: Math.round(sessionSec() * 10) / 10,
+        takeT: recSet ? Math.round(recNow() * 10) / 10 : null,
+        takeId: currentTake ? currentTake.id : null,
+        kind: kind, label: label
+      };
+      markers.push(m);
+      renderMarkerList();
+      return m;
+    }
+    function renderMarkerList() {
+      var ul = document.getElementById("markerList");
+      if (!ul) return;
+      ul.innerHTML = markers.slice(-40).map(function (m) {
+        var when = m.takeT !== null ? "take " + fmtTime(m.takeT) : fmtTime(m.t);
+        return "<li><span class=\"mk-t\">" + when + "</span> " + escHtml(m.kind) + " — " + escHtml(m.label) + "</li>";
+      }).join("");
+      ul.scrollTop = ul.scrollHeight;
+    }
+
+    function refreshMuteSoloUI(ch) {
+      if (!ch.el) return;
+      var mb = ch.el.querySelector('[data-role="mute"]');
+      var sb = ch.el.querySelector('[data-role="solo"]');
+      if (mb) mb.classList.toggle("mute-on", ch.muted);
+      if (sb) sb.classList.toggle("solo-on", ch.solo);
+      refreshAllFaders();
+    }
+    function applyPresetByKey(ch, key) {
+      var sel = ch.el && ch.el.querySelector('select[aria-label="Voice preset"]');
+      if (!sel) return false;
+      sel.value = key;
+      sel.dispatchEvent(new Event("change"));
+      return true;
+    }
+    function firePadByName(q) {
+      var pad = PADS.find(function (p) { return p.name.toLowerCase().indexOf(String(q).toLowerCase()) >= 0; });
+      if (!pad) return null;
+      ensureCtx(); ensurePadBus(); pad.play();
+      addMarker("pad", pad.name);
+      return pad;
+    }
+    function loadMusicUrl(ch, url, name) {
+      ensureCtx();
+      if (!ch.nodes) {
+        ch.nodes = makeNodes(); ch.buf = new Float32Array(ch.nodes.analyser.fftSize);
+        ch.nodes.hpf.frequency.value = 20; applyFader(ch); applyMusicState(ch);
+        var src = AC.createMediaElementSource(ch.audioEl);
+        src.connect(ch.nodes.trim);
+      }
+      ch.hasSource = true;
+      ch.audioEl.src = url;
+      var nameEl = ch.el && ch.el.querySelector(".file-name");
+      if (nameEl) nameEl.textContent = name;
+      var playBtn = Array.prototype.find.call(ch.el.querySelectorAll("button"), function (b) { return b.textContent === "Play" || b.textContent === "Pause"; });
+      if (playBtn) playBtn.disabled = false;
+    }
+
+    /* ---- channel resolution for commands / API ---- */
+    function resolveChannel(q) {
+      if (!q) return null;
+      q = String(q).toLowerCase().trim();
+      if (q === "master") return "master";
+      var aliases = [
+        [/^(host|mic ?1|ch ?1|channel ?1|one|1)$/, 0],
+        [/^(guest|mic ?2|ch ?2|channel ?2|two|2)$/, 1],
+        [/^(music|file|ch ?3|channel ?3|three|3)$/, 2]
+      ];
+      for (var i = 0; i < aliases.length; i++) if (aliases[i][0].test(q)) return channels[aliases[i][1]] || null;
+      for (var j = 0; j < channels.length; j++) {
+        if (channels[j].label().toLowerCase() === q) return channels[j];
+      }
+      return null;
+    }
+    function findChannelInText(text) {
+      var m = text.match(/\b(host|guest|music|master|mic ?[12]|ch ?[123]|channel ?[123])\b/);
+      return m ? resolveChannel(m[1]) : null;
+    }
+
+    /* ---- fades ---- */
+    var masterFaderDb = 0;
+    function setChannelFader(ch, db, fromFade) {
+      db = Math.max(-60, Math.min(12, db));
+      if (ch === "master") {
+        masterFaderDb = Math.max(-60, Math.min(6, db));
+        var mf = document.querySelector('input[aria-label="Master fader"]');
+        if (mf) { mf.value = String(masterFaderDb); mf.dispatchEvent(new Event("input")); }
+        return;
+      }
+      if (!fromFade) ch.fade = null;
+      ch.faderDb = db;
+      if (ch.el) {
+        var f = ch.el.querySelector('input[aria-label="Channel fader"]');
+        if (f) f.value = String(db);
+        var v = ch.el.querySelector('[data-role="faderdb"]');
+        if (v) v.textContent = fmtDb(db);
+      }
+      applyFader(ch);
+    }
+    function fadeChannel(ch, dir, secs) {
+      secs = secs && secs > 0 ? secs : 2;
+      var from = ch === "master" ? masterFaderDb : ch.faderDb;
+      var to = dir === "in" ? 0 : -60;
+      var t0 = performance.now();
+      var fadeObj = { dir: dir };
+      if (ch !== "master") ch.fade = fadeObj;
+      function step(now) {
+        if (ch !== "master" && ch.fade !== fadeObj) return; // cancelled by manual move
+        var p = Math.min(1, (now - t0) / (secs * 1000));
+        var db = from + (to - from) * p;
+        setChannelFader(ch, db, true);
+        if (p < 1) requestAnimationFrame(step);
+        else if (ch !== "master") ch.fade = null;
+      }
+      requestAnimationFrame(step);
+      return { from: from, to: to, secs: secs };
+    }
+
+    /* ---- lock ---- */
+    function setLocked(ch, on) {
+      if (ch === "master" || !ch || !ch.el) return false;
+      ch.locked = !!on;
+      ch.el.classList.toggle("locked", ch.locked);
+      ch.el.querySelectorAll("input, select, button").forEach(function (el) {
+        if (el.dataset && el.dataset.role === "lock") return;
+        el.disabled = ch.locked;
+      });
+      if (ch.lockBtn) {
+        ch.lockBtn.textContent = ch.locked ? "Locked" : "Lock";
+        ch.lockBtn.classList.toggle("on", ch.locked);
+      }
+      return true;
+    }
+
+    /* ---- ducking: music rides under voices ---- */
+    function voiceActiveNow() {
+      for (var i = 0; i < channels.length; i++) {
+        var ch = channels[i];
+        if (ch.kind !== "voice" || !ch.nodes || !ch.buf || !ch.hasSource || ch.muted) continue;
+        if (measure(ch.nodes.meter, ch.buf).rms > 0.01) return true; // ≈ −40 dBFS
+      }
+      return false;
+    }
+    function updateDucking() {
+      var music = channels.find(function (c) { return c.kind === "music"; });
+      if (!music) return;
+      var target = duck.on && voiceActiveNow() ? duck.amountDb : 0;
+      var rate = target > duck.cur ? 0.45 : 0.07; // fast attack, slow release
+      duck.cur += (target - duck.cur) * rate;
+      if (Math.abs(duck.cur - duck.applied) > 0.25) {
+        duck.applied = duck.cur;
+        applyFader(music);
+      }
+      var el = document.getElementById("duckNow");
+      if (el) el.textContent = duck.on ? "−" + duck.cur.toFixed(1) + " dB now" : "";
+    }
+
+    /* ---- per-channel waveform (post-fader analyser, scrolling peaks) ---- */
+    function drawWaveform(ch) {
+      if (!ch.waveCtx || !ch.nodes || !ch.buf) return;
+      ch.nodes.analyser.getFloatTimeDomainData(ch.buf);
+      var peak = 0;
+      for (var i = 0; i < ch.buf.length; i++) { var a = Math.abs(ch.buf[i]); if (a > peak) peak = a; }
+      if (!ch.waveCols) ch.waveCols = [];
+      ch.waveCols.push(peak);
+      if (ch.waveCols.length > 120) ch.waveCols.shift();
+      var c = ch.waveCtx, W = ch.waveCanvas.width, H = ch.waveCanvas.height;
+      c.clearRect(0, 0, W, H);
+      c.fillStyle = "#3ecf8e";
+      var bw = W / 120;
+      for (var j = 0; j < ch.waveCols.length; j++) {
+        var h = Math.max(1, ch.waveCols[j] * H);
+        c.fillRect(j * bw, (H - h) / 2, Math.max(1, bw - 0.5), h);
+      }
+    }
+
+    /* ---- session timeline ---- */
+    function tlLanes() {
+      var lanes = channels.map(function (ch, i) { return { key: "ch" + i, label: ch.label(), ch: ch }; });
+      lanes.push({ key: "master", label: "Master", ch: null });
+      return lanes;
+    }
+    function tlSample() {
+      tlLanes().forEach(function (lane) {
+        var peak = 0, buf = null;
+        if (lane.ch && lane.ch.nodes && lane.ch.buf) {
+          lane.ch.nodes.analyser.getFloatTimeDomainData(lane.ch.buf);
+          buf = lane.ch.buf;
+        } else if (!lane.ch && master && master.aL && masterBufL) {
+          buf = masterBufL;
+        }
+        if (buf) for (var i = 0; i < buf.length; i++) { var a = Math.abs(buf[i]); if (a > peak) peak = a; }
+        if (!tlHistory[lane.key]) tlHistory[lane.key] = [];
+        tlHistory[lane.key].push(peak);
+        if (tlHistory[lane.key].length > TL_MAX) tlHistory[lane.key].shift();
+      });
+    }
+    function drawTimeline() {
+      var cv = document.getElementById("timelineCanvas");
+      if (!cv) return;
+      var lanes = tlLanes();
+      var W = cv.width, H = cv.height, lh = H / lanes.length;
+      var c = cv.getContext("2d");
+      c.clearRect(0, 0, W, H);
+      lanes.forEach(function (lane, li) {
+        var y0 = li * lh;
+        c.fillStyle = li % 2 ? "#141b26" : "#10161f";
+        c.fillRect(0, y0, W, lh);
+        c.fillStyle = "#8fa3bf";
+        c.font = "11px system-ui, sans-serif";
+        c.fillText(lane.label, 6, y0 + 14);
+        var hist = tlHistory[lane.key] || [];
+        c.fillStyle = lane.key === "master" ? "#e8b13c" : "#3ecf8e";
+        var bw = W / TL_MAX;
+        for (var i = 0; i < hist.length; i++) {
+          var h = Math.max(1, hist[i] * (lh - 6));
+          c.fillRect(W - (hist.length - i) * bw, y0 + (lh - h) / 2, Math.max(1, bw - 0.5), h);
+        }
+      });
+      if (recSet) {
+        c.fillStyle = "#ff5a4d";
+        c.font = "bold 12px system-ui, sans-serif";
+        c.fillText("● REC " + fmtTime(recNow()), W - 110, 16);
+      }
+    }
+
+    /* ---- sequence presets ---- */
+    function applySequence(w, h, fps) {
+      if (recSet) {
+        pendingSeq = { w: w, h: h, fps: fps };
+        return { applied: false, queued: true, message: "Recording — sequence " + w + "×" + h + " @" + fps + " will apply to the next take." };
+      }
+      seqSize = { w: w, h: h }; seqFps = fps;
+      programCanvas.width = w; programCanvas.height = h;
+      try { localStorage.setItem("pm-seq", JSON.stringify({ w: w, h: h, fps: fps })); } catch (e) {}
+      var label = document.getElementById("seqNow");
+      if (label) label.textContent = w + "×" + h + " · " + fps + " fps";
+      return { applied: true, message: "Sequence set to " + w + "×" + h + " @ " + fps + " fps." };
+    }
+    function applyPendingSequence() {
+      if (pendingSeq) { var p = pendingSeq; pendingSeq = null; applySequence(p.w, p.h, p.fps); }
+    }
+
+    /* ---- WAV encode + loudness (BS.1770-style gated K-weighting) ---- */
+    function audioBufferToWav(buf) {
+      var nCh = Math.min(2, buf.numberOfChannels), len = buf.length, sr = buf.sampleRate;
+      var dataBytes = len * nCh * 2;
+      var head = new ArrayBuffer(44), v = new DataView(head);
+      function ws(off, s) { for (var i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); }
+      ws(0, "RIFF"); v.setUint32(4, 36 + dataBytes, true); ws(8, "WAVE"); ws(12, "fmt ");
+      v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, nCh, true);
+      v.setUint32(24, sr, true); v.setUint32(28, sr * nCh * 2, true);
+      v.setUint16(32, nCh * 2, true); v.setUint16(34, 16, true);
+      ws(36, "data"); v.setUint32(40, dataBytes, true);
+      var chans = [];
+      for (var c = 0; c < nCh; c++) chans.push(buf.getChannelData(c));
+      var parts = [head];
+      var chunkFrames = sr * 30;
+      for (var start = 0; start < len; start += chunkFrames) {
+        var frames = Math.min(chunkFrames, len - start);
+        var ab = new ArrayBuffer(frames * nCh * 2), dv = new DataView(ab), off = 0;
+        for (var i = start; i < start + frames; i++) for (var c2 = 0; c2 < nCh; c2++) {
+          var smp = Math.max(-1, Math.min(1, chans[c2][i]));
+          dv.setInt16(off, smp < 0 ? smp * 0x8000 : smp * 0x7FFF, true); off += 2;
+        }
+        parts.push(ab);
+      }
+      return new Blob(parts, { type: "audio/wav" });
+    }
+    async function measureLoudness(buf) {
+      var sr = buf.sampleRate;
+      var off = new OfflineAudioContext(buf.numberOfChannels, buf.length, sr);
+      var src = off.createBufferSource(); src.buffer = buf;
+      var pre = off.createBiquadFilter(); pre.type = "highshelf"; pre.frequency.value = 1681.97; pre.Q.value = 0.7071; pre.gain.value = 4.0;
+      var rlb = off.createBiquadFilter(); rlb.type = "highpass"; rlb.frequency.value = 38.13; rlb.Q.value = 0.5;
+      src.connect(pre); pre.connect(rlb); rlb.connect(off.destination);
+      src.start();
+      var filtered = await off.startRendering();
+      /* 400 ms blocks at 75% overlap (BS.1770), computed from 100 ms
+         hop energies so hour-long takes measure in seconds, not
+         minutes: block power = mean of 4 consecutive hop powers. */
+      var hop = Math.round(sr * 0.1);
+      var hopPowers = [];
+      for (var hs = 0; hs + hop <= filtered.length; hs += hop) {
+        var hsum = 0;
+        for (var c = 0; c < filtered.numberOfChannels; c++) {
+          var d = filtered.getChannelData(c);
+          for (var i = hs; i < hs + hop; i++) hsum += d[i] * d[i];
+        }
+        hopPowers.push(hsum / hop);
+      }
+      var powers = [];
+      for (var b = 0; b + 4 <= hopPowers.length; b++) {
+        powers.push((hopPowers[b] + hopPowers[b + 1] + hopPowers[b + 2] + hopPowers[b + 3]) / 4);
+      }
+      if (!powers.length) return null;
+      function gatedLufs(list) {
+        var mean = list.reduce(function (a, b) { return a + b; }, 0) / list.length;
+        return -0.691 + 10 * Math.log10(mean);
+      }
+      var absGate = Math.pow(10, (-70 + 0.691) / 10);
+      var p1 = powers.filter(function (p) { return p > absGate; });
+      if (!p1.length) return null;
+      var rel = gatedLufs(p1) - 10;
+      var relGate = Math.pow(10, (rel + 0.691) / 10);
+      var p2 = p1.filter(function (p) { return p > relGate; });
+      return p2.length ? gatedLufs(p2) : gatedLufs(p1);
+    }
+    async function exportTake(meta, preset) {
+      ensureCtx();
+      var audioTracks = meta.tracks.filter(function (t) { return t.kind === "audio"; });
+      if (!audioTracks.length) return { ok: false, message: "Take " + meta.takeNum + " has no audio tracks." };
+      if (meta.backend === "file") return { ok: false, message: "This take was saved to files you chose — exports need takes stored on this computer's disk (the automatic mode). Re-open the file from the take list to work with it." };
+      if (preset === "stems") {
+        var done = [];
+        for (var i = 0; i < audioTracks.length; i++) {
+          var f = await readStoredTrack(meta.id, audioTracks[i].key);
+          var buf = await AC.decodeAudioData(await f.arrayBuffer());
+          downloadBlob(audioBufferToWav(buf), "take" + meta.takeNum + "-" + audioTracks[i].key + ".wav");
+          done.push(audioTracks[i].key);
+        }
+        return { ok: true, preset: "stems", files: done, message: "Exported " + done.length + " WAV stem(s) for take " + meta.takeNum + "." };
+      }
+      /* mix preset: master track → loudness-normalized WAV (−14 LUFS) */
+      var masterTrack = audioTracks.find(function (t) { return t.key === "master"; }) || audioTracks[0];
+      var mf = await readStoredTrack(meta.id, masterTrack.key);
+      var mbuf = await AC.decodeAudioData(await mf.arrayBuffer());
+      var lufs = await measureLoudness(mbuf);
+      var gainDb = 0, clamped = false;
+      if (lufs !== null && isFinite(lufs)) {
+        gainDb = -14 - lufs;
+        var peak = 0;
+        for (var c = 0; c < mbuf.numberOfChannels; c++) {
+          var d = mbuf.getChannelData(c);
+          for (var k = 0; k < d.length; k++) { var a = Math.abs(d[k]); if (a > peak) peak = a; }
+        }
+        var maxGain = peak > 0 ? 20 * Math.log10(0.891 / peak) : gainDb; // −1 dBFS ceiling
+        if (gainDb > maxGain) { gainDb = maxGain; clamped = true; }
+        var g = Math.pow(10, gainDb / 20);
+        for (var c2 = 0; c2 < mbuf.numberOfChannels; c2++) {
+          var d2 = mbuf.getChannelData(c2);
+          for (var k2 = 0; k2 < d2.length; k2++) d2[k2] *= g;
+        }
+      }
+      var wav = audioBufferToWav(mbuf);
+      downloadBlob(wav, "take" + meta.takeNum + "-mix-14LUFS.wav");
+      return {
+        ok: true, preset: "mix", measuredLufs: lufs === null ? null : Math.round(lufs * 10) / 10,
+        appliedGainDb: Math.round(gainDb * 10) / 10, targetLufs: -14, clamped: clamped,
+        bytes: wav.size,
+        message: "Take " + meta.takeNum + " mix exported: measured " + (lufs === null ? "—" : lufs.toFixed(1) + " LUFS") +
+          ", gain " + (gainDb >= 0 ? "+" : "") + gainDb.toFixed(1) + " dB → −14 LUFS" + (clamped ? " (clamped at −1 dBFS peak)" : "") + "."
+      };
+    }
+    function downloadBlob(blob, name) {
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    }
+
+    /* ---- media auto-locate (command "play <name>") ---- */
+    function findMedia(query) {
+      if (!query) return null;
+      var q = query.toLowerCase().trim();
+      var exact = mediaItems.find(function (m) { return m.name.toLowerCase() === q; });
+      if (exact) return exact;
+      var words = q.split(/\s+/).filter(Boolean);
+      var best = null, bestScore = 0;
+      mediaItems.forEach(function (m) {
+        var n = m.name.toLowerCase();
+        var score = words.filter(function (w) { return n.indexOf(w) >= 0; }).length;
+        if (score > bestScore) { bestScore = score; best = m; }
+      });
+      return bestScore > 0 ? best : null;
+    }
+
+    /* ---- layout + camera helpers ---- */
+    function setLayout(layout) {
+      programLayout = layout;
+      document.querySelectorAll("[data-layout]").forEach(function (b) {
+        b.classList.toggle("on", b.getAttribute("data-layout") === layout);
+      });
+      updateCamTags();
+      addMarker("layout", layout);
+      return layout;
+    }
+    function setMainCamera(idx) {
+      if (idx < 0 || idx >= cameras.length || !cameras[idx].stream) return false;
+      mainCamIdx = idx; updateCamTags();
+      addMarker("camera", "main → " + cameras[idx].label);
+      return true;
+    }
+    function setCameraHidden(idx, hidden) {
+      var cam = cameras[idx];
+      if (!cam) return false;
+      cam.hidden = !!hidden;
+      if (cam.hideBtn) cam.hideBtn.textContent = cam.hidden ? "Show in program" : "Hide from program";
+      if (cam.hidden && mainCamIdx === idx) {
+        var vis = liveCams();
+        if (vis.length) mainCamIdx = cameras.indexOf(vis[0]);
+      }
+      updateCamTags();
+      return true;
+    }
+
+    /* ---- Magic Auto-Setup ---- */
+    async function magicSetup() {
+      var steps = [];
+      ensureCtx();
+      var devs = [];
+      try { devs = await navigator.mediaDevices.enumerateDevices(); } catch (e) {}
+      var mics = devs.filter(function (d) { return d.kind === "audioinput"; });
+      var cams = devs.filter(function (d) { return d.kind === "videoinput"; });
+      var voice = channels.filter(function (c) { return c.kind === "voice"; });
+      var agg = mics.find(function (d) { return /podcast mics|aggregate/i.test(d.label || ""); });
+      if (agg && voice[0]) {
+        var sel0 = voice[0].el.querySelector('select[aria-label="Microphone device"]');
+        if (sel0) { sel0.value = agg.deviceId; sel0.dispatchEvent(new Event("change")); }
+        var split = Array.prototype.find.call(voice[0].el.querySelectorAll('input[type="checkbox"]'), function (cb) {
+          var l = cb.closest("label");
+          return l && /Aggregate split/.test(l.textContent);
+        });
+        if (split && !split.checked) split.click();
+        steps.push("Aggregate device → CH 1 with split armed (feeds both strips).");
+      } else {
+        voice.forEach(function (ch, i) {
+          if (mics[i]) {
+            var sel = ch.el.querySelector('select[aria-label="Microphone device"]');
+            if (sel) { sel.value = mics[i].deviceId; sel.dispatchEvent(new Event("change")); }
+            steps.push(ch.label() + " mic → " + (mics[i].label || "microphone " + (i + 1)) + ".");
+          }
+        });
+      }
+      voice.forEach(function (ch) {
+        if (!ch.hasSource) {
+          var btn = Array.prototype.find.call(ch.el.querySelectorAll("button"), function (b) { return /enable mic/i.test(b.textContent); });
+          if (btn) btn.click();
+        }
+      });
+      var usedCams = 0;
+      cameras.forEach(function (cam, i) {
+        if (cam.wireless || cam.stream) return;
+        if (cams[usedCams]) {
+          cam.sel.value = cams[usedCams].deviceId;
+          cam.btn.click();
+          steps.push(cam.label + " → " + (cams[usedCams].label || "camera") + ".");
+          usedCams++;
+        }
+      });
+      voice.forEach(function (ch) { applyPresetByKey(ch, "broadcast"); setChannelFader(ch, -6); });
+      steps.push("Broadcast Voice preset + faders −6 dB on both voice channels.");
+      var music = channels.find(function (c) { return c.kind === "music"; });
+      if (music) setChannelFader(music, -10);
+      setDucking(true, 18);
+      steps.push("Music fader −10 dB, ducking on (−18 dB under voices).");
+      var intro = mediaItems.find(function (m) { return m.kind === "audio" && /intro/i.test(m.name); }) ||
+                  mediaItems.find(function (m) { return m.kind === "audio"; });
+      if (intro && music && music.audioEl) {
+        loadMusicUrl(music, intro.url, intro.name);
+        steps.push("Music channel loaded: " + intro.name + " (from the media bin).");
+      }
+      applySequence(1920, 1080, 30);
+      steps.push("Sequence 1920×1080 @ 30 fps.");
+      setTimeout(function () {
+        var live = liveCams().length;
+        setLayout(live >= 2 ? "split" : "single");
+      }, 1200);
+      addMarker("magic", "Auto-Setup ran");
+      return { ok: true, steps: steps, message: "Magic Auto-Setup done:\n" + steps.join("\n") };
+    }
+    function setDucking(on, amountDb) {
+      duck.on = !!on;
+      if (amountDb && amountDb > 0) duck.amountDb = amountDb;
+      var t = document.getElementById("duckToggle");
+      if (t) t.checked = duck.on;
+      var s = document.getElementById("duckAmount");
+      if (s) s.value = String(duck.amountDb);
+      return duck.on;
+    }
+
+    /* ---- command parser: "describe what you want" ---- */
+    function runCommand(raw) {
+      var text = String(raw || "").trim();
+      var t = text.toLowerCase();
+      function done(ok, message, extra) {
+        var r = { ok: ok, command: text, message: message };
+        if (extra) Object.assign(r, extra);
+        logCommand(r);
+        return r;
+      }
+      if (!t) return done(false, "Say or type a command — try \"help\".");
+      var m;
+      if (/^(help|\?|commands)$/.test(t)) return done(true,
+        "Commands: mute/unmute/solo <host|guest|music|master> · set <channel> to −6 dB · turn up/down <channel> · " +
+        "fade in/out <channel> [over N seconds] · layout single/split/pip · main cam 2 · hide/show cam 2 · " +
+        "title <text> · hide title · play <pad or media name> · stop <media> · duck on/off · duck 12 db · " +
+        "preset <name> · record · stop recording · pause · resume · sequence 1080p/720p/4k/vertical/square · " +
+        "export mix/stems [take N] · lock/unlock <channel> · magic · state · mark <label>");
+      if (/^(magic|auto ?setup|set up everything|setup)$/.test(t)) {
+        return magicSetup().then(function (r) { return done(r.ok, r.message, { steps: r.steps }); });
+      }
+      if (/^state$|^status$/.test(t)) return done(true, JSON.stringify(getMixerState(), null, 1));
+      if ((m = t.match(/^mark\s+(.+)$/))) { addMarker("note", m[1]); return done(true, "Marker added: " + m[1]); }
+      if (/^(record|start recording)$/.test(t)) { if (!recSet) startRecording(); return done(true, "Recording started."); }
+      if (/^(stop recording|stop record)$/.test(t)) { if (recSet) stopRecording(); return done(true, "Recording stopped."); }
+      if (/^pause$/.test(t)) { pauseBtn.click(); return done(true, paused ? "Paused." : "Resumed."); }
+      if (/^resume$/.test(t)) { if (paused) pauseBtn.click(); return done(true, "Resumed."); }
+      if ((m = t.match(/^duck(ing)?\s+(on|off)$/))) { setDucking(m[2] === "on"); return done(true, "Ducking " + m[2] + " (music −" + duck.amountDb + " dB under voices)."); }
+      if ((m = t.match(/^duck\s+(\d+)\s*db$/))) { setDucking(true, parseInt(m[1], 10)); return done(true, "Ducking on at −" + duck.amountDb + " dB."); }
+      if ((m = t.match(/^layout\s+(single|split|side by side|pip|picture in picture)$/))) {
+        var lay = m[1] === "side by side" ? "split" : (m[1] === "picture in picture" ? "pip" : m[1]);
+        setLayout(lay); return done(true, "Layout: " + lay + ".");
+      }
+      if ((m = t.match(/^(hide|show)\s+cam\s+(\d)$/))) {
+        var hi = parseInt(m[2], 10) - 1;
+        return done(setCameraHidden(hi, m[1] === "hide"), (m[1] === "hide" ? "Hidden: " : "Shown: ") + (cameras[hi] ? cameras[hi].label : "cam " + m[2]) + ".");
+      }
+      if ((m = t.match(/^(?:main|switch to)\s+cam\s+(\d)$/))) {
+        var ci = parseInt(m[1], 10) - 1;
+        return done(setMainCamera(ci), cameras[ci] && cameras[ci].stream ? "Main camera: " + cameras[ci].label + "." : "Cam " + m[1] + " isn't live.");
+      }
+      if ((m = t.match(/^(?:show\s+)?title\s+(.+)$/)) && !/^hide/.test(t)) {
+        var parts = text.replace(/^(show\s+)?title\s+/i, "").split("|");
+        document.getElementById("titleText").value = parts[0].trim();
+        document.getElementById("titleSub").value = (parts[1] || "").trim();
+        showTitle(); addMarker("title", parts[0].trim());
+        return done(true, "Title shown: " + parts[0].trim());
+      }
+      if (/^hide title$/.test(t)) { hideTitle(); return done(true, "Title hidden."); }
+      if ((m = t.match(/^preset\s+(.+)$/))) {
+        var q = m[1].trim();
+        var found = Object.keys(PRESETS).find(function (k) {
+          return k.indexOf(q) >= 0 || PRESETS[k].label.toLowerCase().indexOf(q) >= 0;
+        });
+        if (!found) return done(false, "No preset matching \"" + q + "\". Presets: " + Object.keys(PRESETS).map(function (k) { return PRESETS[k].label; }).join(", ") + ".");
+        channels.filter(function (c) { return c.kind === "voice"; }).forEach(function (ch) { applyPresetByKey(ch, found); });
+        return done(true, "Preset \"" + PRESETS[found].label + "\" applied to voice channels.");
+      }
+      if ((m = t.match(/^sequence\s+(.+)$/))) {
+        var presets = { "1080p": [1920, 1080, 30], "720p": [1280, 720, 30], "4k": [3840, 2160, 30], "vertical": [1080, 1920, 30], "square": [1080, 1080, 30] };
+        var p = presets[m[1].trim()];
+        var mm = m[1].match(/(\d{3,4})\s*x\s*(\d{3,4})(?:\s*@?\s*(\d{2}))?/);
+        if (mm) p = [parseInt(mm[1], 10), parseInt(mm[2], 10), mm[3] ? parseInt(mm[3], 10) : 30];
+        if (!p) return done(false, "Sequence presets: 1080p, 720p, 4k, vertical, square, or WxH@fps.");
+        var r = applySequence(p[0], p[1], p[2]);
+        return done(true, r.message);
+      }
+      if ((m = t.match(/^export\s+(mix|stems|video)(?:\s+take\s+(\d+))?$/))) {
+        return exportCommand(m[1], m[2] ? parseInt(m[2], 10) : null).then(function (r) { return done(r.ok, r.message, r); });
+      }
+      if ((m = t.match(/^(mute|unmute|solo|unsolo|lock|unlock)\s+(.+)$/))) {
+        var ch = resolveChannel(m[2]);
+        if (!ch) return done(false, "Which channel? host, guest, music, or master.");
+        if (ch === "master") {
+          if (m[1] === "mute") { setChannelFader("master", -60); return done(true, "Master muted (fader −60 dB)."); }
+          if (m[1] === "unmute") { setChannelFader("master", 0); return done(true, "Master unmuted (0 dB)."); }
+          return done(false, "Master has no solo/lock — use mute or set master to N dB.");
+        }
+        if (m[1] === "mute") ch.muted = true;
+        if (m[1] === "unmute") ch.muted = false;
+        if (m[1] === "solo") ch.solo = true;
+        if (m[1] === "unsolo") ch.solo = false;
+        if (m[1] === "lock" || m[1] === "unlock") { setLocked(ch, m[1] === "lock"); return done(true, ch.label() + (m[1] === "lock" ? " locked." : " unlocked.")); }
+        refreshMuteSoloUI(ch); applyFader(ch);
+        return done(true, ch.label() + " " + m[1] + "d.");
+      }
+      if ((m = t.match(/^set\s+(.+?)\s+(?:to|at)?\s*(-?\d+(?:\.\d+)?)\s*db$/))) {
+        var ch2 = resolveChannel(m[1]);
+        if (!ch2) return done(false, "Which channel? host, guest, music, or master.");
+        setChannelFader(ch2, parseFloat(m[2]));
+        return done(true, (ch2 === "master" ? "Master" : ch2.label()) + " fader → " + parseFloat(m[2]).toFixed(1) + " dB.");
+      }
+      if ((m = t.match(/^turn\s+(up|down)\s+(.+?)(?:\s+by\s+(\d+))?$/))) {
+        var ch3 = resolveChannel(m[2]);
+        if (!ch3) return done(false, "Which channel? host, guest, music, or master.");
+        var delta = (m[3] ? parseInt(m[3], 10) : 3) * (m[1] === "up" ? 1 : -1);
+        var cur = ch3 === "master" ? masterFaderDb : ch3.faderDb;
+        setChannelFader(ch3, cur + delta);
+        return done(true, (ch3 === "master" ? "Master" : ch3.label()) + " → " + (cur + delta).toFixed(1) + " dB.");
+      }
+      if ((m = t.match(/^fade\s+(in|out)\s+(.+?)(?:\s+over\s+(\d+)\s*s(?:econds?)?)?$/))) {
+        var ch4 = resolveChannel(m[2]);
+        if (!ch4) return done(false, "Which channel? host, guest, music, or master.");
+        var secs = m[3] ? parseInt(m[3], 10) : 2;
+        fadeChannel(ch4, m[1], secs);
+        return done(true, "Fading " + m[1] + " " + (ch4 === "master" ? "Master" : ch4.label()) + " over " + secs + " s.");
+      }
+      if ((m = t.match(/^(?:play|fire)\s+(.+)$/))) {
+        var pad = firePadByName(m[1].trim());
+        if (pad) return done(true, "Pad fired: " + pad.name + ".");
+        var item = findMedia(m[1]);
+        if (item) {
+          if (item.kind === "audio") playAudioClip(item);
+          else if (item.kind === "video") playVideoClip(item);
+          else showMediaOverlay(item);
+          addMarker("media", "play " + item.name);
+          return done(true, "Playing from media bin: " + item.name + " (" + item.kind + ").");
+        }
+        return done(false, "Nothing in the media bin or soundboard matches \"" + m[1] + "\". Media bin: " +
+          (mediaItems.map(function (x) { return x.name; }).join(", ") || "(empty — add files in the Media Bin panel)"));
+      }
+      if ((m = t.match(/^stop\s+(.+)$/))) {
+        var item2 = findMedia(m[1]);
+        if (item2) {
+          if (item2.kind === "audio") stopAudioClip(item2);
+          else if (item2.kind === "video") stopVideoClip(item2);
+          else hideMediaOverlay();
+          return done(true, "Stopped: " + item2.name + ".");
+        }
+        if (/music/.test(m[1])) {
+          var mus = channels.find(function (c) { return c.kind === "music"; });
+          if (mus && mus.audioEl) mus.audioEl.pause();
+          return done(true, "Music paused.");
+        }
+        return done(false, "Nothing playing matches \"" + m[1] + "\".");
+      }
+      return done(false, "Didn't understand \"" + text + "\". Try \"help\" — or: mute host · layout split · play intro · fade out music · record.");
+    }
+    async function exportCommand(preset, takeNum) {
+      var metas = await loadAllMeta();
+      var meta = takeNum ? metas.find(function (x) { return x.takeNum === takeNum; }) : metas[metas.length - 1];
+      if (!meta) return { ok: false, message: takeNum ? "Take " + takeNum + " not found." : "No takes yet — record one first." };
+      if (preset === "video") {
+        return { ok: false, message: "Program video downloads as recorded from the take list (no transcode in this single-file app). Use \"export mix\" or \"export stems\" for audio presets." };
+      }
+      return exportTake(meta, preset);
+    }
+    function logCommand(r) {
+      var log = document.getElementById("cmdLog");
+      if (!log) return;
+      var div = document.createElement("div");
+      div.className = "cmd-entry" + (r.ok ? "" : " bad");
+      div.innerHTML = "<span class=\"cmd-in\">&gt; " + escHtml(r.command) + "</span><span class=\"cmd-out\">" + escHtml(r.message) + "</span>";
+      log.appendChild(div);
+      while (log.children.length > 30) log.removeChild(log.firstChild);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    /* ---- state + agent API (MCP-shaped) ---- */
+    function getMixerState() {
+      return {
+        recording: !!recSet, paused: paused,
+        layout: programLayout, mainCamIdx: mainCamIdx,
+        sequence: { w: seqSize.w, h: seqSize.h, fps: seqFps },
+        ducking: { on: duck.on, amountDb: duck.amountDb, currentDb: Math.round(duck.cur * 10) / 10 },
+        channels: channels.map(function (ch) {
+          return {
+            label: ch.label(), kind: ch.kind, faderDb: ch.faderDb,
+            muted: ch.muted, solo: ch.solo, locked: !!ch.locked,
+            hasSource: ch.hasSource
+          };
+        }),
+        masterFaderDb: masterFaderDb,
+        cameras: cameras.map(function (c, i) {
+          return { idx: i, label: c.label, live: !!c.stream, hidden: !!c.hidden, wireless: !!c.wireless };
+        }),
+        media: mediaItems.map(function (m) { return { name: m.name, kind: m.kind }; }),
+        markers: markers.length,
+        takes: takeCount
+      };
+    }
+    var MIXER_TOOLS = [
+      { name: "get_state", description: "Full mixer state: channels, cameras, layout, sequence, ducking, media, takes.", inputSchema: { type: "object", properties: {} } },
+      { name: "run_command", description: "Run a natural-language mixer command (e.g. 'mute host', 'layout split', 'play intro', 'fade out music over 3 seconds').", inputSchema: { type: "object", properties: { command: { type: "string" } }, required: ["command"] } },
+      { name: "magic_setup", description: "One-click auto-setup: assigns mics/cameras, presets, faders, ducking, intro music, sequence.", inputSchema: { type: "object", properties: {} } },
+      { name: "set_fader", description: "Set a channel fader in dB (−60..+6). Channel: host|guest|music|master.", inputSchema: { type: "object", properties: { channel: { type: "string" }, db: { type: "number" } }, required: ["channel", "db"] } },
+      { name: "set_mute", description: "Mute/unmute a channel.", inputSchema: { type: "object", properties: { channel: { type: "string" }, muted: { type: "boolean" } }, required: ["channel", "muted"] } },
+      { name: "set_solo", description: "Solo/unsolo a channel.", inputSchema: { type: "object", properties: { channel: { type: "string" }, solo: { type: "boolean" } }, required: ["channel", "solo"] } },
+      { name: "set_lock", description: "Lock/unlock a channel strip (disables its controls).", inputSchema: { type: "object", properties: { channel: { type: "string" }, locked: { type: "boolean" } }, required: ["channel", "locked"] } },
+      { name: "fade_channel", description: "Fade a channel in (to 0 dB) or out (to −60 dB) over N seconds.", inputSchema: { type: "object", properties: { channel: { type: "string" }, direction: { type: "string", enum: ["in", "out"] }, seconds: { type: "number" } }, required: ["channel", "direction"] } },
+      { name: "set_ducking", description: "Music ducking under voices: on/off + amount in dB.", inputSchema: { type: "object", properties: { on: { type: "boolean" }, amountDb: { type: "number" } }, required: ["on"] } },
+      { name: "set_layout", description: "Program layout: single|split|pip.", inputSchema: { type: "object", properties: { layout: { type: "string", enum: ["single", "split", "pip"] } }, required: ["layout"] } },
+      { name: "set_main_camera", description: "Make camera N (1-based) the main shot.", inputSchema: { type: "object", properties: { camera: { type: "number" } }, required: ["camera"] } },
+      { name: "set_camera_visibility", description: "Hide/show camera N in the program composite.", inputSchema: { type: "object", properties: { camera: { type: "number" }, hidden: { type: "boolean" } }, required: ["camera", "hidden"] } },
+      { name: "show_title", description: "Show a lower-third title on program.", inputSchema: { type: "object", properties: { text: { type: "string" }, subtitle: { type: "string" } }, required: ["text"] } },
+      { name: "hide_title", description: "Hide the title.", inputSchema: { type: "object", properties: {} } },
+      { name: "fire_pad", description: "Fire a soundboard pad by name (Intro Sting, Outro Sting, Applause, Rimshot, Ding, Censor Beep, Whoosh, Drum Roll).", inputSchema: { type: "object", properties: { pad: { type: "string" } }, required: ["pad"] } },
+      { name: "play_media", description: "Play/show a media-bin item by (partial) name — auto-located, no manual hunting.", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
+      { name: "stop_media", description: "Stop a media-bin item by (partial) name.", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
+      { name: "set_sequence", description: "Sequence preset: frame size + fps (applies next take if recording).", inputSchema: { type: "object", properties: { width: { type: "number" }, height: { type: "number" }, fps: { type: "number" } }, required: ["width", "height"] } },
+      { name: "start_recording", description: "Start multitrack recording to disk.", inputSchema: { type: "object", properties: {} } },
+      { name: "stop_recording", description: "Stop recording and finish the take.", inputSchema: { type: "object", properties: {} } },
+      { name: "list_takes", description: "List recorded takes with tracks and markers.", inputSchema: { type: "object", properties: {} } },
+      { name: "export_take", description: "Export a take: preset 'mix' = −14 LUFS WAV mixdown, 'stems' = per-track WAVs. Downloads in the browser.", inputSchema: { type: "object", properties: { preset: { type: "string", enum: ["mix", "stems"] }, take: { type: "number" } }, required: ["preset"] } },
+      { name: "add_marker", description: "Add a timeline marker (saved into the take for the montage step).", inputSchema: { type: "object", properties: { label: { type: "string" } }, required: ["label"] } }
+    ];
+    async function callTool(name, args) {
+      args = args || {};
+      switch (name) {
+        case "get_state": return { ok: true, state: getMixerState() };
+        case "run_command": return runCommand(args.command || "");
+        case "magic_setup": return magicSetup();
+        case "set_fader": {
+          var c1 = resolveChannel(args.channel);
+          if (!c1) return { ok: false, message: "Unknown channel: " + args.channel };
+          setChannelFader(c1, Number(args.db));
+          return { ok: true, message: "Fader set." };
+        }
+        case "set_mute": case "set_solo": case "set_lock": {
+          var c2 = resolveChannel(args.channel);
+          if (!c2 || c2 === "master") return { ok: false, message: "Unknown channel: " + args.channel };
+          if (name === "set_mute") c2.muted = !!args.muted;
+          if (name === "set_solo") c2.solo = !!args.solo;
+          if (name === "set_lock") setLocked(c2, !!args.locked);
+          refreshMuteSoloUI(c2); applyFader(c2);
+          return { ok: true, message: "Done." };
+        }
+        case "fade_channel": {
+          var c3 = resolveChannel(args.channel);
+          if (!c3) return { ok: false, message: "Unknown channel: " + args.channel };
+          var f = fadeChannel(c3, args.direction === "in" ? "in" : "out", Number(args.seconds) || 2);
+          return { ok: true, fade: f, message: "Fading " + args.direction + "." };
+        }
+        case "set_ducking": setDucking(!!args.on, Number(args.amountDb) || undefined); return { ok: true, ducking: duck.on, amountDb: duck.amountDb };
+        case "set_layout": setLayout(args.layout); return { ok: true, layout: programLayout };
+        case "set_main_camera": return { ok: setMainCamera(Number(args.camera) - 1), mainCamIdx: mainCamIdx };
+        case "set_camera_visibility": return { ok: setCameraHidden(Number(args.camera) - 1, !!args.hidden) };
+        case "show_title": {
+          document.getElementById("titleText").value = args.text || "";
+          document.getElementById("titleSub").value = args.subtitle || "";
+          showTitle(); addMarker("title", args.text || "");
+          return { ok: true, message: "Title shown." };
+        }
+        case "hide_title": hideTitle(); return { ok: true, message: "Title hidden." };
+        case "fire_pad": {
+          var pad = firePadByName(args.pad || "");
+          if (!pad) return { ok: false, message: "No pad matching: " + args.pad };
+          return { ok: true, message: "Pad fired: " + pad.name };
+        }
+        case "play_media": {
+          var it = findMedia(args.name);
+          if (!it) return { ok: false, message: "No media matching: " + args.name };
+          if (it.kind === "audio") playAudioClip(it); else if (it.kind === "video") playVideoClip(it); else showMediaOverlay(it);
+          return { ok: true, message: "Playing: " + it.name };
+        }
+        case "stop_media": {
+          var it2 = findMedia(args.name);
+          if (!it2) return { ok: false, message: "No media matching: " + args.name };
+          if (it2.kind === "audio") stopAudioClip(it2); else if (it2.kind === "video") stopVideoClip(it2); else hideMediaOverlay();
+          return { ok: true, message: "Stopped: " + it2.name };
+        }
+        case "set_sequence": return Object.assign({ ok: true }, applySequence(Number(args.width), Number(args.height), Number(args.fps) || 30));
+        case "start_recording": if (!recSet) startRecording(); return { ok: true, message: "Recording started." };
+        case "stop_recording": if (recSet) stopRecording(); return { ok: true, message: "Recording stopped." };
+        case "list_takes": {
+          var metas = await loadAllMeta();
+          return { ok: true, takes: metas.map(function (x) {
+            return { takeNum: x.takeNum, state: x.state, duration: x.duration, markers: (x.markers || []).length, tracks: x.tracks.map(function (t) { return t.key; }) };
+          }) };
+        }
+        case "export_take": return exportCommand(args.preset, args.take ? Number(args.take) : null);
+        case "add_marker": addMarker("note", args.label || ""); return { ok: true, message: "Marker added." };
+        default: return { ok: false, message: "Unknown tool: " + name };
+      }
+    }
+    window.MixerAPI = {
+      version: "1.0.0",
+      listTools: function () { return MIXER_TOOLS; },
+      callTool: callTool,
+      getState: getMixerState,
+      runCommand: runCommand
+    };
+    window.addEventListener("message", function (e) {
+      var d = e.data;
+      if (!d || typeof d !== "object") return;
+      if (d.type === "mixer:list-tools" && e.source) {
+        e.source.postMessage({ type: "mixer:tools", id: d.id, tools: MIXER_TOOLS }, "*");
+      } else if (d.type === "mixer:tool-call" && e.source) {
+        Promise.resolve(callTool(d.name, d.args || {})).then(function (r) {
+          e.source.postMessage({ type: "mixer:tool-result", id: d.id, result: r }, "*");
+        }).catch(function (err) {
+          e.source.postMessage({ type: "mixer:tool-result", id: d.id, result: { ok: false, message: String(err && err.message || err) } }, "*");
+        });
+      }
+    });
+
+    /* ---- per-strip extras: waveform + Lock / Fade In / Fade Out ---- */
+    function buildTrackExtras(body, ch) {
+      var wrap = document.createElement("div");
+      wrap.className = "track-extras";
+      var cv = document.createElement("canvas");
+      cv.className = "wave-canvas"; cv.width = 240; cv.height = 36;
+      cv.setAttribute("aria-label", "Channel waveform");
+      wrap.appendChild(cv);
+      ch.waveCanvas = cv; ch.waveCtx = cv.getContext("2d");
+      var row = document.createElement("div"); row.className = "btn-row";
+      var lockBtn = document.createElement("button");
+      lockBtn.className = "btn small"; lockBtn.type = "button"; lockBtn.textContent = "Lock";
+      lockBtn.dataset.role = "lock";
+      lockBtn.addEventListener("click", function () { setLocked(ch, !ch.locked); });
+      ch.lockBtn = lockBtn;
+      var fin = document.createElement("button");
+      fin.className = "btn small"; fin.type = "button"; fin.textContent = "Fade In";
+      fin.addEventListener("click", function () { fadeChannel(ch, "in", 2); });
+      var fout = document.createElement("button");
+      fout.className = "btn small"; fout.type = "button"; fout.textContent = "Fade Out";
+      fout.addEventListener("click", function () { fadeChannel(ch, "out", 2); });
+      row.appendChild(lockBtn); row.appendChild(fin); row.appendChild(fout);
+      wrap.appendChild(row);
+      body.appendChild(wrap);
+      var f = body.querySelector('input[aria-label="Channel fader"]');
+      if (f) f.addEventListener("input", function () { ch.fade = null; });
+    }
+
+    /* ---- wire the new panels ---- */
+    function buildEditroomPanels() {
+      var cmdInput = document.getElementById("cmdInput");
+      var cmdRun = document.getElementById("cmdRun");
+      var cmdMic = document.getElementById("cmdMic");
+      function go() {
+        var v = cmdInput.value;
+        cmdInput.value = "";
+        Promise.resolve(runCommand(v)).catch(function (e) { logCommand({ ok: false, command: v, message: String(e && e.message || e) }); });
+      }
+      cmdRun.addEventListener("click", go);
+      cmdInput.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+      var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR) {
+        var recog = null;
+        cmdMic.addEventListener("click", function () {
+          if (recog) { recog.stop(); recog = null; cmdMic.textContent = "Voice"; return; }
+          recog = new SR();
+          recog.lang = "en-US"; recog.interimResults = false;
+          recog.onresult = function (ev) {
+            var said = ev.results[0][0].transcript;
+            cmdInput.value = said; go();
+          };
+          recog.onend = function () { recog = null; cmdMic.textContent = "Voice"; };
+          recog.onerror = function () { recog = null; cmdMic.textContent = "Voice"; };
+          recog.start();
+          cmdMic.textContent = "Listening…";
+        });
+      } else {
+        cmdMic.disabled = true;
+        cmdMic.title = "Voice commands need Chrome (Web Speech API). Typed commands work everywhere.";
+      }
+      document.getElementById("magicBtn").addEventListener("click", function () {
+        magicSetup().then(function (r) { logCommand({ ok: r.ok, command: "magic", message: r.message }); });
+      });
+      var duckToggle = document.getElementById("duckToggle");
+      var duckAmount = document.getElementById("duckAmount");
+      duckToggle.addEventListener("change", function () { setDucking(duckToggle.checked); });
+      duckAmount.addEventListener("input", function () {
+        duck.amountDb = parseInt(duckAmount.value, 10) || 18;
+        document.getElementById("duckAmountVal").textContent = "−" + duck.amountDb + " dB";
+      });
+      document.getElementById("seqApply").addEventListener("click", function () {
+        var sel = document.getElementById("seqSize");
+        var fps = parseInt(document.getElementById("seqFps").value, 10) || 30;
+        var parts = sel.value.split("x");
+        var r = applySequence(parseInt(parts[0], 10), parseInt(parts[1], 10), fps);
+        showNotice(r.applied ? "" : "<strong>" + escHtml(r.message) + "</strong>");
+        logCommand({ ok: true, command: "sequence " + sel.value + "@" + fps, message: r.message });
+      });
+      try {
+        var saved = JSON.parse(localStorage.getItem("pm-seq") || "null");
+        if (saved && saved.w && saved.h) applySequence(saved.w, saved.h, saved.fps || 30);
+      } catch (e) {}
+      /* camera visibility toggles (local + wireless cards) */
+      cameras.forEach(function (cam, i) {
+        var ctl = cam.thumb.parentElement.querySelector(".cam-ctl");
+        if (!ctl) return;
+        var b = document.createElement("button");
+        b.className = "btn small"; b.type = "button"; b.textContent = "Hide from program";
+        b.addEventListener("click", function () { setCameraHidden(i, !cam.hidden); });
+        cam.hideBtn = b;
+        ctl.appendChild(b);
+      });
+    }
+
     /* ---------------- Build the console ---------------- */
 
     buildCameras();
     buildWireless();
+    buildEditroomPanels();
     createVoiceChannel("CH 1", "Host", -12, { canSplit: true });
     createVoiceChannel("CH 2", "Guest", 12);
     createMusicChannel("CH 3");
