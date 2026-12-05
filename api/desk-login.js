@@ -77,8 +77,17 @@ export default async function handler(req) {
 
   const exp = Math.floor(Date.now() / 1000) + 7 * 24 * 3600; // 7 days
   const sig = await hmacHex(secret, username + '.' + exp);
+  // The Domain attribute is only valid on iecincglobal.com hosts. On any
+  // other host (e.g. the *.vercel.app deployment URL) the browser silently
+  // rejects a Set-Cookie whose Domain doesn't match, which bounced a
+  // successful login straight back to the login page. So: shared-domain
+  // cookie on iecincglobal.com (keeps the Partner Portal SSO working),
+  // host-only cookie everywhere else.
+  const host = new URL(req.url).hostname;
+  const domainAttr = (host === 'iecincglobal.com' || host.endsWith('.iecincglobal.com'))
+    ? '; Domain=.iecincglobal.com' : '';
   const cookie = 'desk_session=' + username + '.' + exp + '.' + sig +
-    '; Path=/; Domain=.iecincglobal.com; Max-Age=604800; HttpOnly; SameSite=Lax; Secure';
+    '; Path=/' + domainAttr + '; Max-Age=604800; HttpOnly; SameSite=Lax; Secure';
 
   return new Response(JSON.stringify({ ok: true }), {
     status: 200,

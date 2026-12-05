@@ -18,6 +18,9 @@ body{font-family:-apple-system,system-ui,sans-serif;background:#0a0a0f;color:#e8
 .vpwrow{display:flex;gap:8px;margin:8px 0}
 .vpwrow input{flex:1;padding:12px;border-radius:8px;border:1px solid #333;background:#1a1a1a;color:#fff;font-size:16px}
 .vpwrow button{padding:12px 16px;border-radius:8px;border:1px solid #333;background:#1a1a1a;color:#888;cursor:pointer}
+.pw-eye{display:flex;align-items:center;justify-content:center}
+.pw-eye:hover{color:#f0b942}
+.pw-eye svg{width:20px;height:20px}
 .vmeter{height:6px;background:#1a1a1a;border-radius:3px;margin:8px 0;overflow:hidden}
 .vmeter div,.vmeter i{display:block;height:100%;width:0;background:#c0392b;transition:width .3s}
 .vbtn,.vgo{width:100%;padding:16px;border:none;border-radius:8px;background:#f0b942;color:#111;font-weight:700;font-size:18px;cursor:pointer;margin-top:12px}
@@ -59,7 +62,7 @@ body{font-family:-apple-system,system-ui,sans-serif;background:#0a0a0f;color:#e8
         <label class="vlbl" for="vpwEnc">Password</label>
         <div class="vpwrow">
           <input type="password" id="vpwEnc" autocomplete="new-password" placeholder="Choose a strong password">
-          <button type="button" data-toggle="vpwEnc">Show</button>
+          <button type="button" class="pw-eye" data-toggle="vpwEnc" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
         </div>
         <div class="vmeter"><i id="vmeterEnc"></i></div>
         <div class="vhint" id="vmeterEncTxt">Use 12+ characters. There is no password recovery.</div>
@@ -67,7 +70,7 @@ body{font-family:-apple-system,system-ui,sans-serif;background:#0a0a0f;color:#e8
         <label class="vlbl" for="vpwEnc2">Confirm password</label>
         <div class="vpwrow">
           <input type="password" id="vpwEnc2" autocomplete="new-password" placeholder="Type it again">
-          <button type="button" data-toggle="vpwEnc2">Show</button>
+          <button type="button" class="pw-eye" data-toggle="vpwEnc2" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
         </div>
 
         <button class="vgo" id="vbtnEnc">Encrypt PDF</button>
@@ -84,7 +87,7 @@ body{font-family:-apple-system,system-ui,sans-serif;background:#0a0a0f;color:#e8
         <label class="vlbl" for="vpwDec">Password</label>
         <div class="vpwrow">
           <input type="password" id="vpwDec" autocomplete="current-password" placeholder="Password used to encrypt">
-          <button type="button" data-toggle="vpwDec">Show</button>
+          <button type="button" class="pw-eye" data-toggle="vpwDec" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
         </div>
 
         <button class="vgo" id="vbtnDec">Decrypt file</button>
@@ -206,7 +209,8 @@ document.querySelectorAll("[data-toggle]").forEach(function(btn){
     const inp = $(btn.getAttribute("data-toggle"));
     const show = inp.type === "password";
     inp.type = show ? "text" : "password";
-    btn.textContent = show ? "Hide" : "Show";
+    btn.setAttribute("aria-pressed", String(show));
+    btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
   };
 });
 

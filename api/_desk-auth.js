@@ -60,10 +60,18 @@ export async function verifyPasswordHash(secret, salt, expectedHash, password) {
    has always issued (username.exp.hmac, 7 days, HttpOnly). Since
    Nov 30, 2026 it also carries Domain=.iecincglobal.com (Suite SSO:
    the one gatekeeper session must reach partners.iecincglobal.com
-   so the Partner Portal admin opens with no inner sign-in). */
-export async function sessionCookie(username, secret) {
+   so the Partner Portal admin opens with no inner sign-in).
+   The Domain attribute is only set when the request host is
+   iecincglobal.com or a subdomain of it — on any other host (e.g. the
+   *.vercel.app deployment URL) the browser silently rejects a
+   Set-Cookie whose Domain doesn't match, so a host-only cookie is
+   issued instead (same rule as api/desk-login.js). */
+export async function sessionCookie(username, secret, host) {
   const exp = Math.floor(Date.now() / 1000) + 7 * 24 * 3600;
   const sig = await hmacHex(secret, username + '.' + exp);
+  const h = String(host || '');
+  const domainAttr = (h === 'iecincglobal.com' || h.endsWith('.iecincglobal.com'))
+    ? '; Domain=.iecincglobal.com' : '';
   return 'desk_session=' + username + '.' + exp + '.' + sig +
-    '; Path=/; Domain=.iecincglobal.com; Max-Age=604800; HttpOnly; SameSite=Lax; Secure';
+    '; Path=/' + domainAttr + '; Max-Age=604800; HttpOnly; SameSite=Lax; Secure';
 }

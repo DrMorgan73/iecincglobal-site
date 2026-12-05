@@ -52,6 +52,6 @@ export default async function handler(req) {
     return json({ ok: false }, 401);
   }
 
-  const cookie = await sessionCookie(row.username, secret);
+  const cookie = await sessionCookie(row.username, secret, new URL(req.url).hostname);
   return json({ ok: true }, 200, { 'set-cookie': cookie });
 }

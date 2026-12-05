@@ -40,10 +40,16 @@ function getCookie(header, name) {
 async function validSession(value) {
   const secret = process.env.DESK_SESSION_SECRET;
   if (!secret) return false;
+  // Parse from the right: the last two dot-separated parts are exp and
+  // sig; everything before them is the username. Login accepts dots and
+  // @ in usernames (api/desk-login.js), so a plain 3-part split would
+  // reject a valid session for such a user on every page.
   const parts = String(value).split('.');
-  if (parts.length !== 3) return false;
-  const [user, exp, sig] = parts;
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(user)) return false;
+  if (parts.length < 3) return false;
+  const sig = parts[parts.length - 1];
+  const exp = parts[parts.length - 2];
+  const user = parts.slice(0, -2).join('.');
+  if (!/^[A-Za-z0-9_.@-]{1,64}$/.test(user)) return false;
   if (!/^\d+$/.test(exp)) return false;
   if (Number(exp) * 1000 < Date.now()) return false;
   const expected = await hmacHex(secret, user + '.' + exp);
