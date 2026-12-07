@@ -81,6 +81,21 @@
     </div>
 
     <div class="card" style="margin-bottom:16px">
+      <h3>Register partner</h3>
+      <p class="hint">Register a new partner here — enter their name, company, and email. The partner is created as invited; use “Email invitation” on the partner’s row below to send the activation link.</p>
+      <form id="registerForm">
+        <div class="row2">
+          <label>Partner name<input id="regName" type="text" required maxlength="120"></label>
+          <label>Company<input id="regCompany" type="text" required maxlength="160"></label>
+        </div>
+        <div class="row2" style="margin-top:12px">
+          <label>Email<input id="regEmail" type="email" required maxlength="120"></label>
+        </div>
+        <div style="margin-top:14px"><button class="btn" type="submit">Register partner</button></div>
+      </form>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
       <h3>Partners</h3>
       <div class="table-wrap"><table class="matrix" id="ctrTable">
         <thead><tr><th>Partner</th><th>Status</th><th>Agreement</th><th>NDA</th><th>Fees earned / paid</th><th>Actions</th></tr></thead>
@@ -496,6 +511,28 @@
         } else done('Could not advance the referral: ' + esc((out.body && out.body.error) || 'error'), true);
       });
     }
+  });
+
+  document.getElementById('registerForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var name = document.getElementById('regName').value.trim();
+    var company = document.getElementById('regCompany').value.trim();
+    var email = document.getElementById('regEmail').value.trim();
+    var el = document.getElementById('inviteResult');
+    post('register', { name: name, company: company, email: email }).then(function (out) {
+      if (out.body && out.body.ok) {
+        if (out.body.existing) {
+          el.innerHTML = 'Already registered — <b>' + esc(name) + '</b> (' + esc(email) + '). Use Email invitation on the partner’s row to send the activation link.';
+        } else {
+          el.innerHTML = 'Partner registered — <b>' + esc(name) + '</b> (' + esc(email) + '). Use Email invitation on the partner’s row to send the activation link.';
+        }
+        ev.target.reset();
+      } else {
+        el.innerHTML = 'Partner registration failed: ' + esc((out.body && out.body.error) || 'error');
+        banner.className = 'banner err';
+      }
+      load();
+    });
   });
 
   document.getElementById('claimForm').addEventListener('submit', function (ev) {
