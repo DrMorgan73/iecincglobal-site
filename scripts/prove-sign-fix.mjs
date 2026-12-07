@@ -54,9 +54,9 @@ const c = {
   agreementAcceptedVia: 'portal'
 };
 
-const { fmtDateUtc, cndaValues, fillAgreementHtml } = docs._internals;
+const { fmtDateNy, cndaValues, fillAgreementHtml } = docs._internals;
 const { fillCndaText } = cndaContent;
-const TODAY = fmtDateUtc(now);
+const TODAY = fmtDateNy(now);
 const PLACEHOLDERS = ['[EFFECTIVE DATE]', '[ENTITY TYPE/STATE]', '[ADDRESS]', '[COUNTERPARTY NAME]', '[STATE]', '[PURPOSE]'];
 
 let failures = 0;

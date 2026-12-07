@@ -137,6 +137,7 @@ import {
   findDuplicateReferral, createReferral, listReferralsByContractor,
   listAllReferrals, readReferral, updateReferral,
   createClientClaim, listClientClaims, deleteClientClaim, businessKey,
+  deleteContractor,
   readContractorByClientCode, ensureContractorClientCode,
   readContractorByInviteCode, ensureContractorInviteCode,
   listContractorsByInviter,
@@ -149,7 +150,7 @@ import {
   issueClientCnda, reissueClientCnda, resolveClientCndaToken,
   publicCndaView, signClientCnda, loadIecSignatureDataUri
 } from './_client-cnda.js';
-import { partnerAgreementDocument, partnerCndaDocument, cndaValues, fillAgreementHtml, fmtDateUtc } from './_partner-documents.js';
+import { partnerAgreementDocument, partnerCndaDocument, cndaValues, fillAgreementHtml, fmtDateNy, isoDateNy } from './_partner-documents.js';
 import { qrSvg } from './_qr.js';
 import { blocksToPdf } from './_data-assets-pdf.js';
 import { FEE_SCHEDULE, referralFee, feeExamples, formatUSD } from './_contractors-fees.js';
@@ -338,6 +339,19 @@ function isAdminAccount(c) {
 /* ------------------------------------------------------------------ */
 
 const SIGNUP_NOTIFY_TO = 'info@iecincglobal.com';
+/* Dec 6, 2026 — live re-audit fix: the sign-complete email
+   failed deterministically (retry failed identically) while the
+   Resend account and the iecincglobal.com domain are verified
+   and sending. The mail path read ONLY DEMO_ADMIN_RESEND_API_KEY
+   — a project-specific name. Fall back to the standard
+   RESEND_API_KEY when the specific one is absent, so a project
+   that carries the standard name still sends. Either way, a
+   missing key is a deployment setting, not a code fault: set
+   DEMO_ADMIN_RESEND_API_KEY (or RESEND_API_KEY) in the Vercel
+   project env and redeploy. */
+function resendKey() {
+  return process.env.DEMO_ADMIN_RESEND_API_KEY || process.env.RESEND_API_KEY || '';
+}
 const SIGNUP_MAIL_FROM = process.env.QUESTIONNAIRE_MAIL_FROM || 'IEC MSO Data Network <notifications@iecincglobal.com>';
 const SIGNUP_SIGNATURE_TEXT = [
   'IEC, Inc. · IEC MSO Data Network',
@@ -378,7 +392,7 @@ function signupProfileLines(p) {
 
 /* { sent:true, id } | { sent:false, reason } — never throws. */
 async function sendSignupNotification(p) {
-  const key = process.env.DEMO_ADMIN_RESEND_API_KEY || '';
+  const key = resendKey();
   if (!key) return { sent: false, reason: 'not_configured' };
   const rows = signupProfileLines(p);
   const text = [
@@ -502,10 +516,15 @@ function buildInvitationEmail(c, activationUrl) {
   };
 }
 
-/* { sent:true, id } | { sent:false, reason } — never throws. */
+/* { sent:true, id } | { sent:false, reason } — never throws.
+   Dec 6, 2026: the reason is logged server-side (never the key,
+   never the payload) so a failed send is diagnosable from the
+   Vercel runtime logs — the Dec 6 live failure left no trace
+   anywhere because this path was silent. The caller still gets
+   the reason in its response body. */
 async function sendPartnerEmail(payload) {
-  const key = process.env.DEMO_ADMIN_RESEND_API_KEY || '';
-  if (!key) return { sent: false, reason: 'not_configured' };
+  const key = resendKey();
+  if (!key) { console.error('partner email send failed: not_configured (no Resend key in env)'); return { sent: false, reason: 'not_configured' }; }
   try {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -513,9 +532,10 @@ async function sendPartnerEmail(payload) {
       body: JSON.stringify(payload)
     });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) return { sent: false, reason: `resend_${r.status}` };
+    if (!r.ok) { console.error(`partner email send failed: resend_${r.status}`); return { sent: false, reason: `resend_${r.status}` }; }
     return { sent: true, id: data.id || null };
   } catch (e) {
+    console.error('partner email send failed: send_failed', e && e.message ? String(e.message).slice(0, 200) : '');
     return { sent: false, reason: 'send_failed' };
   }
 }
@@ -626,7 +646,7 @@ function buildExecutedPdfs(c) {
   const cnda = partnerCndaDocument(c, { iecSignatureImg: iecSig });
   const agreement = partnerAgreementDocument(c, { iecSignatureImg: iecSig });
   if (!cnda || !agreement) throw new Error('executed PDFs require both signatures on the record');
-  const dateTag = (c.agreementSignedAt || c.ndaSignedAt || new Date().toISOString()).slice(0, 10);
+  const dateTag = isoDateNy(c.agreementSignedAt || c.ndaSignedAt || new Date().toISOString());
   const stamp = (doc) => `${doc.title} — ${c.company || c.name || ''} — ${dateTag}`;
   return [
     {
@@ -697,7 +717,7 @@ async function sendSignCompleteEmail(c, activationUrl, attachments = []) {
    profile to info@ — with the signing facts: both signatures
    recorded in-portal, activation link emailed (or not). */
 async function sendSignCompleteNotification(p, emailed) {
-  const key = process.env.DEMO_ADMIN_RESEND_API_KEY || '';
+  const key = resendKey();
   if (!key) return { sent: false, reason: 'not_configured' };
   const rows = signupProfileLines(p);
   const nextStep = emailed
@@ -1106,7 +1126,7 @@ function cndaSignView(c) {
      sign (Dec 6, 2026 — sign-flow audit fix: the instrument's
      [EFFECTIVE DATE] placeholder can never fill from the
      record, because the record holds no such date). */
-  const values = cndaValues(c, { effectiveDate: fmtDateUtc(new Date().toISOString()) });
+  const values = cndaValues(c, { effectiveDate: fmtDateNy(new Date().toISOString()) });
   /* The last text is the blank execution block; the typed
      signature on the signing page IS the execution, so it is
      not served for reading (the same slice the partner's own
@@ -1587,7 +1607,7 @@ export default async function handler(req, res) {
        type/state still show the record's own values; the
        office collects the entity field at invitation — the
        same gap the /sign door closed at Step 1.) */
-    const today = fmtDateUtc(new Date().toISOString());
+    const today = fmtDateNy(new Date().toISOString());
     return json(res, {
       ok: true,
       version: agreementVersionId(),
@@ -1611,8 +1631,8 @@ export default async function handler(req, res) {
       html: fillAgreementHtml(AGREEMENT_HTML, c, {
         iecSignatureImg: loadIecSignatureDataUri() || '',
         signedName: c.agreementAcceptedName || c.name || '',
-        signedDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : today,
-        iecDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : today
+        signedDate: c.agreementSignedAt ? fmtDateNy(c.agreementSignedAt) : today,
+        iecDate: c.agreementSignedAt ? fmtDateNy(c.agreementSignedAt) : today
       })
     });
   }
@@ -1883,14 +1903,27 @@ export default async function handler(req, res) {
         }, 409);
       }
       /* Resume: signatures still pending on this record. The
-         identity of record (name, company) is NOT overwritten —
-         the typed-name check at each signing step keeps its
-         meaning — while the contact profile refreshes from
-         what the signer just entered. A fresh signing token
-         supersedes any earlier one. */
+         PERSON is the anchor, not the first spelling he typed.
+         When the typed name matches the record, the signer is
+         correcting his own filing, so the company name refreshes
+         too — a legal name, suffix included, is never silently
+         held at an earlier spelling (Dec 6, 2026 live re-audit:
+         "Test Audit Company" from the 8:45 PM attempt survived
+         over "Test Audit Company LLC" from the 9:16 PM attempt
+         on the same email, and the CNDA rendered the bare
+         name). A different name on the same email is a
+         conflict, not a resume — the office sorts it out. A
+         fresh signing token supersedes any earlier one. */
+      if (!nameMatches(name, existing.name)) {
+        return json(res, {
+          ok: false, error: 'identity_conflict',
+          message: 'This email is already registered under a different name. If that is you, write to info@iecincglobal.com and we will take it from there.'
+        }, 409);
+      }
       const token = mintSigningToken(existing.id);
       if (!token) return json(res, { ok: false, error: 'not_configured' }, 503);
       await updateContractor(existing.id, {
+        company,
         contractorType: profile.contractorType,
         phone: profile.phone, addressStreet: profile.addressStreet,
         addressCity: profile.addressCity, addressState: profile.addressState,
@@ -1901,7 +1934,7 @@ export default async function handler(req, res) {
       });
       return json(res, {
         ok: true, resumed: true, token,
-        contractor: { name: existing.name, company: existing.company, email: existing.email },
+        contractor: { name: existing.name, company, email: existing.email },
         ndaStatus: existing.ndaStatus || 'pending',
         agreementStatus: existing.agreementStatus || 'pending',
         next: existing.ndaStatus === 'signed'
@@ -1991,7 +2024,7 @@ export default async function handler(req, res) {
        template never reaches the signer. The Contractor "By:"
        line carries the record name the signer must type to
        execute; the typed signature itself is recorded at POST. */
-    const today = fmtDateUtc(new Date().toISOString());
+    const today = fmtDateNy(new Date().toISOString());
     const iecSig = await loadIecSignatureDataUri();
     return json(res, {
       ok: true,
@@ -2004,8 +2037,8 @@ export default async function handler(req, res) {
       html: fillAgreementHtml(AGREEMENT_HTML, c, {
         iecSignatureImg: iecSig || '',
         signedName: c.agreementAcceptedName || c.name || '',
-        signedDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : today,
-        iecDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : today
+        signedDate: c.agreementSignedAt ? fmtDateNy(c.agreementSignedAt) : today,
+        iecDate: c.agreementSignedAt ? fmtDateNy(c.agreementSignedAt) : today
       })
     });
   }
@@ -2809,6 +2842,29 @@ export default async function handler(req, res) {
      DrMorgan ordered: every office write the Desk performs is
      wired in the portal admin view against the same store). ---- */
   if (!isAdmin && !(await isPortalAdmin())) return json(res, { ok: false, error: 'unauthorized' }, 401);
+
+  /* ---- admin: delete a never-activated contractor record
+     (Dec 6, 2026 — test-record cleanup: the live re-audit's
+     clearly-marked test signing). Desk session OR portal admin
+     only (the gate above). Guards: the record must exist, still
+     be 'invited', and never activated — an active partner, the
+     IEC admin account, or any record with an activation on file
+     is refused. The caller confirms explicitly (confirm: true)
+     and names the record by id; the response names what was
+     deleted (email + company) for the office record. ---- */
+  if (req.method === 'POST' && action === 'admin-delete-contractor') {
+    const body = await readBody(req);
+    if (body.confirm !== true) return json(res, { ok: false, error: 'confirm_required' }, 400);
+    const target = await readContractorById(str(body.contractorId, 64));
+    if (!target) return json(res, { ok: false, error: 'not_found' }, 404);
+    if (isAdminAccount(target)) return json(res, { ok: false, error: 'forbidden' }, 403);
+    if (target.status !== 'invited' || target.activatedAt) {
+      return json(res, { ok: false, error: 'refused', message: 'Only a never-activated, invited record can be deleted from here.' }, 409);
+    }
+    await deleteContractor(target.id);
+    console.error(`admin-delete-contractor: deleted ${target.email} (${target.company || target.name || ''}) id ${target.id}`);
+    return json(res, { ok: true, deleted: { id: target.id, email: target.email, company: target.company || '', name: target.name || '' } });
+  }
 
   /* ---- admin: CNDA Schedule B Entry 1 restatement (Section
      5.3) — record a delivery or an objection for one partner.

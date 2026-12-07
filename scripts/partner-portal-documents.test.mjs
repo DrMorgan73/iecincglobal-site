@@ -207,9 +207,9 @@ const textA = pdfTextSquashed(pdfA.payload);
 check('PDF text carries the instrument (fee sentence intact)', textA.includes(sq('3% of the first $250,000')), textA.slice(0, 120));
 check('PDF acceptance block: typed name', textA.includes(sq('Accepted and signed in the IEC Partner Portal by: Doc Alpha')));
 check('PDF acceptance block: version', textA.includes(sq(`Agreement version: ${agrA.payload.version}`)), agrA.payload.version);
-check('PDF acceptance block: the exact recorded timestamp (UTC)', textA.includes(sq(`Date and time of acceptance (UTC): ${docsMod._internals.fmtUtc(atA)}`)),
-  docsMod._internals.fmtUtc(atA));
-check('PDF acceptance timestamp is a real UTC instant', /\d{4}-\d{2}-\d{2}\d{2}:\d{2}:\d{2}UTC/.test(textA));
+check('PDF acceptance block: the exact recorded timestamp (America/New_York)', textA.includes(sq(`Date and time of acceptance (America/New_York): ${docsMod._internals.fmtNy(atA)}`)),
+  docsMod._internals.fmtNy(atA));
+check('PDF acceptance timestamp is a real New York instant', /\d{4}-\d{2}-\d{2}\d{2}:\d{2}:\d{2}America\/New_York/.test(textA));
 const footA = footerTotals(pdfText(pdfA.payload));
 check('PDF footer stamped after layout: Page X of Y on every page, totals consistent',
   footA.count > 1 && footA.consistent && footA.maxPage === footA.total, footA);

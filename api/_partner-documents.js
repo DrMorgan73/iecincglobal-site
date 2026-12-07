@@ -55,6 +55,38 @@ export function fmtDateUtc(iso) {
   return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
 }
 
+/* Dec 6, 2026 — live re-audit fix: signer-visible dates are the
+   signer's LOCAL date. The Effective Date is the date of the
+   last signature — Dec 6, 9:17 PM in America/New_York is Dec 7
+   in UTC, and the UTC rendering put the WRONG date on the
+   instrument. Every date a signer sees (Effective Date,
+   signature-block dates, acceptance timestamps, PDF filenames)
+   renders in America/New_York; UTC is never shown to a signer.
+   Intl is deterministic, so portal, PDF and tests still agree
+   exactly. fmtUtc/fmtDateUtc stay exported for the older tests
+   that assert the UTC audit-trail shape — nothing signer-facing
+   uses them anymore. */
+const NY_TZ = 'America/New_York';
+export function fmtDateNy(iso) {
+  const d = new Date(iso || '');
+  if (isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-US', { timeZone: NY_TZ, month: 'short', day: 'numeric', year: 'numeric' }).format(d);
+}
+export function fmtNy(iso) {
+  const d = new Date(iso || '');
+  if (isNaN(d.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: NY_TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(d);
+  const get = (t) => parts.find((p) => p.type === t)?.value || '';
+  return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}:${get('second')} America/New_York`;
+}
+export function isoDateNy(iso) {
+  const d = new Date(iso || '');
+  if (isNaN(d.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: NY_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d);
+  const get = (t) => parts.find((p) => p.type === t)?.value || '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
 /* The in-portal acceptance of record for one contractor, or null
    when the agreement was signed on paper and recorded by the
    office (or is not signed at all). Mirrors agreementAcceptance
@@ -110,21 +142,21 @@ function agreementAcceptance(c) {
     const lines = [
       `Accepted and signed in the IEC Partner Portal by: **${a.name}**`,
       `Agreement version: **${a.version}**`,
-      `Date and time of acceptance (UTC): **${fmtUtc(a.at)}**`,
+      `Date and time of acceptance (America/New_York): **${fmtNy(a.at)}**`,
       'The typed legal name and the accept action in the Partner Portal are the signature of record. '
       + 'Receiving the agreement by email alone does not count as acceptance.'
     ];
     const html = '<div class="pp-acceptance"><h2>Acceptance of record</h2>'
       + `<p>Accepted and signed in the IEC Partner Portal by: <strong>${escapeHtml(a.name)}</strong></p>`
       + `<p>Agreement version: <strong>${escapeHtml(a.version)}</strong></p>`
-      + `<p>Date and time of acceptance (UTC): <strong>${escapeHtml(fmtUtc(a.at))}</strong></p>`
+      + `<p>Date and time of acceptance (America/New_York): <strong>${escapeHtml(fmtNy(a.at))}</strong></p>`
       + '<p>The typed legal name and the accept action in the Partner Portal are the signature of record. '
       + 'Receiving the agreement by email alone does not count as acceptance.</p></div>';
     return { lines, html, acceptance: a };
   }
   /* Paper-signed, office-recorded: the office line, and nothing
      the record does not hold. */
-  const when = fmtDateUtc(c.agreementSignedAt);
+  const when = fmtDateNy(c.agreementSignedAt);
   const line = `Agreement: signed — recorded by the IEC office${when ? ` ${when}` : ''}.`;
   const lines = [
     line,
@@ -151,8 +183,8 @@ export function partnerAgreementDocument(c, { iecSignatureImg = '' } = {}) {
   const blocks = fillAgreementBlocks(agreementTextBlocks(), c, {
     iecSignatureImg,
     signedName: c.agreementAcceptedName || c.name || '',
-    signedDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : '',
-    iecDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : ''
+    signedDate: c.agreementSignedAt ? fmtDateNy(c.agreementSignedAt) : '',
+    iecDate: c.agreementSignedAt ? fmtDateNy(c.agreementSignedAt) : ''
   });
   blocks.push({ t: 'h2', text: 'Acceptance of record' });
   blocks.push({ t: 'p', text: `This is the signed copy of **${c.name || ''}**${c.company ? ` (${c.company})` : ''}, generated from IEC's records.` });
@@ -164,8 +196,8 @@ export function partnerAgreementDocument(c, { iecSignatureImg = '' } = {}) {
     html: fillAgreementHtml(AGREEMENT_HTML, c, {
       iecSignatureImg,
       signedName: c.agreementAcceptedName || c.name || '',
-      signedDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : '',
-      iecDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : ''
+      signedDate: c.agreementSignedAt ? fmtDateNy(c.agreementSignedAt) : '',
+      iecDate: c.agreementSignedAt ? fmtDateNy(c.agreementSignedAt) : ''
     }) + acc.html,
     blocks
   };
@@ -203,7 +235,7 @@ export function cndaValues(c, opts = {}) {
   const address = signerAddress(c);
   const signedAt = c.ndaSignedAt || null;
   const effectiveDate = opts.effectiveDate
-    || (signedAt ? fmtDateUtc(signedAt) : '');
+    || (signedAt ? fmtDateNy(signedAt) : '');
   return {
     party: c.company || c.name || '',
     address,
@@ -237,7 +269,7 @@ function agreementFillValues(c, opts = {}) {
   const address = signerAddress(c);
   const signedAt = c.agreementSignedAt || null;
   const signedName = opts.signedName || c.agreementAcceptedName || c.name || '';
-  const signedDate = opts.signedDate || (signedAt ? fmtDateUtc(signedAt) : '');
+  const signedDate = opts.signedDate || (signedAt ? fmtDateNy(signedAt) : '');
   const iecDate = opts.iecDate || signedDate || '';
   return {
     company: c.company || '',
@@ -359,7 +391,7 @@ export function partnerCndaDocument(c, { iecSignatureImg = '' } = {}) {
      signatory name/title, address/email). The IEC date is the
      date the executed copy is issued — the record's IEC signing
      date, i.e. the counterparty's signing date. */
-  const iecDate = ndaAcc ? fmtDateUtc(ndaAcc.at) : '';
+  const iecDate = ndaAcc ? fmtDateNy(ndaAcc.at) : '';
   const cpAddress = signerAddress(c);
   const counterpartySigHtml = ndaAcc
     ? `<p>Signature: <em>${escapeHtml(ndaAcc.name)}</em></p>`
@@ -367,7 +399,7 @@ export function partnerCndaDocument(c, { iecSignatureImg = '' } = {}) {
       + `<p>Title: ${escapeHtml(c.signerTitle || '—')}</p>`
       + (cpAddress ? `<p>Address: ${escapeHtml(cpAddress)}</p>` : '')
       + (c.email ? `<p>Email: ${escapeHtml(c.email)}</p>` : '')
-      + `<p>Date: ${escapeHtml(fmtDateUtc(ndaAcc.at))}</p>`
+      + `<p>Date: ${escapeHtml(fmtDateNy(ndaAcc.at))}</p>`
     : '<p>Signature: <em>signed electronically — the signature of record is held by IEC</em></p>'
       + `<p>Name: ${escapeHtml(c.name || '')}</p>`
       + `<p>Title: ${escapeHtml(c.signerTitle || '—')}</p>`
@@ -386,7 +418,7 @@ export function partnerCndaDocument(c, { iecSignatureImg = '' } = {}) {
     ? '<div class="pp-acceptance"><h2>Acceptance of record</h2>'
       + `<p>Signed in the IEC Partner Portal by: <strong>${escapeHtml(ndaAcc.name)}</strong></p>`
       + `<p>CNDA text version: <strong>${escapeHtml(ndaAcc.version)}</strong></p>`
-      + `<p>Date and time of signing (UTC): <strong>${escapeHtml(fmtUtc(ndaAcc.at))}</strong></p>`
+      + `<p>Date and time of signing (America/New_York): <strong>${escapeHtml(fmtNy(ndaAcc.at))}</strong></p>`
       + '<p>The typed legal name and the sign action in the Partner Portal are the signature of record. '
       + 'Receiving the CNDA by email alone does not count as signing.</p></div>'
     : '<div class="pp-acceptance"><h2>Acceptance of record</h2>'
@@ -407,19 +439,19 @@ export function partnerCndaDocument(c, { iecSignatureImg = '' } = {}) {
   blocks.push({ t: 'p', text: 'IN WITNESS WHEREOF, the Parties have executed this Agreement as of the Effective Date.' });
   blocks.push({ t: 'p', text: '**International Empire Consultants, Inc.** (Pre-signed by IEC)' });
   if (iecSignatureImg) blocks.push({ t: 'img', dataUri: iecSignatureImg, w: 140, h: 30 });
-  blocks.push({ t: 'p', text: `Signature: ${CNDA_SIGNATORY.name} — Name: ${CNDA_SIGNATORY.name} — Title: Founder & CEO${ndaAcc ? ` — Date: ${fmtDateUtc(ndaAcc.at)}` : ''}` });
+  blocks.push({ t: 'p', text: `Signature: ${CNDA_SIGNATORY.name} — Name: ${CNDA_SIGNATORY.name} — Title: Founder & CEO${ndaAcc ? ` — Date: ${fmtDateNy(ndaAcc.at)}` : ''}` });
   blocks.push({ t: 'p', text: `**${values.party}**` });
   blocks.push({
     t: 'p',
     text: ndaAcc
-      ? `Signature: ${ndaAcc.name} — Name: ${ndaAcc.name} — Title: ${c.signerTitle || '—'}${cpAddress ? ` — Address: ${cpAddress}` : ''}${c.email ? ` — Email: ${c.email}` : ''} — Date: ${fmtDateUtc(ndaAcc.at)}`
+      ? `Signature: ${ndaAcc.name} — Name: ${ndaAcc.name} — Title: ${c.signerTitle || '—'}${cpAddress ? ` — Address: ${cpAddress}` : ''}${c.email ? ` — Email: ${c.email}` : ''} — Date: ${fmtDateNy(ndaAcc.at)}`
       : `Signature: signed electronically — the signature of record is held by IEC. Name: ${c.name || ''} — Title: ${c.signerTitle || '—'}${cpAddress ? ` — Address: ${cpAddress}` : ''}${c.email ? ` — Email: ${c.email}` : ''}`
   });
   blocks.push({ t: 'h2', text: 'Acceptance of record' });
   if (ndaAcc) {
     blocks.push({ t: 'p', text: `Signed in the IEC Partner Portal by: **${ndaAcc.name}**` });
     blocks.push({ t: 'p', text: `CNDA text version: **${ndaAcc.version}**` });
-    blocks.push({ t: 'p', text: `Date and time of signing (UTC): **${fmtUtc(ndaAcc.at)}**` });
+    blocks.push({ t: 'p', text: `Date and time of signing (America/New_York): **${fmtNy(ndaAcc.at)}**` });
     blocks.push({
       t: 'p',
       text: 'The typed legal name and the sign action in the Partner Portal are the signature of record. '
@@ -437,4 +469,4 @@ export function partnerCndaDocument(c, { iecSignatureImg = '' } = {}) {
   };
 }
 
-export const _internals = { fmtUtc, fmtDateUtc, acceptanceOf, ndaAcceptanceOf, agreementTextBlocks, cndaValues, signerAddress, fillAgreementHtml, fillAgreementBlocks };
+export const _internals = { fmtUtc, fmtDateUtc, fmtNy, fmtDateNy, isoDateNy, acceptanceOf, ndaAcceptanceOf, agreementTextBlocks, cndaValues, signerAddress, fillAgreementHtml, fillAgreementBlocks };

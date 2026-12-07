@@ -966,6 +966,18 @@ export async function deleteClientClaim(id) {
   return true;
 }
 
+/* Delete a contractor row outright (Dec 6, 2026 — test-record
+   cleanup): used ONLY by the Desk-authenticated
+   admin-delete-contractor action, which itself refuses anything
+   but a never-activated, invited record. No partner-facing or
+   public path ever deletes. */
+export async function deleteContractor(id) {
+  if (!contractorsDbConfigured()) return false;
+  await ensureTables();
+  await neonQuery(`DELETE FROM contractors WHERE id = $1`, [id]);
+  return true;
+}
+
 /* ---------------------------------------------------------------- */
 /* contractor_tax_forms — the partner's tax form ON FILE (W-9 or
    W-8BEN), the same shape as DataSupply's payout tax-form upload:

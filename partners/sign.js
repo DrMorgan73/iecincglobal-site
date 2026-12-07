@@ -72,6 +72,7 @@
       done_p2: 'If the email does not arrive within a few minutes, check your spam folder — or write to info@iecincglobal.com.',
       err_fields: 'Complete every required field before continuing.',
       err_dup: 'This email is already registered with the IEC partner program. If that is you, write to info@iecincglobal.com and we will take it from there.',
+      err_identity: 'This email is already registered under a different name. If that is you, write to info@iecincglobal.com and we will take it from there.',
       err_rate: 'Too many attempts for now — wait a little and try again, or write to info@iecincglobal.com.',
       err_name: 'Type your full legal name exactly as it appears on your record.',
       err_agree: 'Please check the box agreeing to sign electronically.',
@@ -124,6 +125,7 @@
       done_p2: 'Si el correo no llega en unos minutos, revise su carpeta de correo no deseado, o escriba a info@iecincglobal.com.',
       err_fields: 'Complete todos los campos obligatorios antes de continuar.',
       err_dup: 'Este correo ya está registrado en el programa de socios de IEC. Si es usted, escriba a info@iecincglobal.com y nosotros nos encargamos.',
+      err_identity: 'Este correo ya está registrado con un nombre diferente. Si es usted, escriba a info@iecincglobal.com y nosotros nos encargamos.',
       err_rate: 'Demasiados intentos por ahora: espere un poco e inténtelo de nuevo, o escriba a info@iecincglobal.com.',
       err_name: 'Escriba su nombre legal completo exactamente como aparece en su expediente.',
       err_agree: 'Marque la casilla de aceptación de la firma electrónica.',
@@ -235,6 +237,7 @@
         }
         var e = res.body && res.body.error;
         err.textContent = e === 'already_registered' ? t('err_dup')
+          : e === 'identity_conflict' ? t('err_identity')
           : e === 'rate_limited' ? t('err_rate')
           : e === 'invalid_fields' ? t('err_fields') : t('err_generic');
         err.hidden = false;
