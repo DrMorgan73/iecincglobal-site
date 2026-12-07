@@ -904,8 +904,14 @@ function questionnaireUrl(industry) {
   return `${base}/questionnaire-form.html?segment=${encodeURIComponent(slug)}`;
 }
 
+/* The portal base for activation + client links. Dec 6, 2026 cutover
+   (DrMorgan: point the activation link at the partner app, so the
+   partner fills his own CNDA with his data): new links go to the
+   partners host, whose app runs credentials -> agreement -> in-portal
+   CNDA -> dashboard. The env var still overrides when set. The
+   marketing host keeps serving its legacy pages for old links. */
 function portalBase() {
-  return String(process.env.CONTRACTOR_PORTAL_BASE_URL || 'https://iecincglobal.com').replace(/\/$/, '');
+  return String(process.env.CONTRACTOR_PORTAL_BASE_URL || 'https://partners.iecincglobal.com').replace(/\/$/, '');
 }
 
 function activationUrlFor(token) {
@@ -1224,7 +1230,7 @@ function adminMaterials() {
   const cndaText = CNDA_TITLES.map((title, i) => title + '\n\n' + (CNDA_TEXTS[i] || '')).join('\n\n');
   const samplePartner = { name: '[Partner name]', company: '[Partner company]', email: 'partner@example.com' };
   const inviteMail = buildInvitationEmail(samplePartner, 'https://partners.iecincglobal.com/signin?t=[activation link]');
-  const clientMail = buildClientLinkEmail(samplePartner, 'https://iecincglobal.com/r/[code]');
+  const clientMail = buildClientLinkEmail(samplePartner, 'https://partners.iecincglobal.com/r/[code]');
   const inviteMsg = buildInviteMessage(samplePartner, 'https://iecincglobal.com/w/[code]');
   return [
     { id: 'agreement', title: 'Partner Agreement — Contractor Referral Agreement', meta: 'Version of record ' + agreementVersionId(), format: 'html', content: AGREEMENT_HTML },
