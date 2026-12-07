@@ -8,7 +8,89 @@
    export must work inside a plain serverless function). Bold is
    marked with **pairs** in the source text, matching the Markdown
    renderer's convention, and rendered in Helvetica-Bold.
+
+   An `img` block ({ t: 'img', dataUri, w, h }) embeds a PNG
+   (8-bit, non-interlaced, colour types grey/RGB/RGBA; alpha
+   flattened onto white) as an image XObject — the executed
+   partner instruments carry DrMorgan's script signature this
+   way (Dec 6, 2026 — the signature image of record,
+   api/_assets/iec-signature.png).
    ===================================================================== */
+
+import zlib from 'node:zlib';
+
+/* Minimal PNG decoder: 8-bit non-interlaced, colour types 0
+   (grey), 2 (RGB), 6 (RGBA). Returns { width, height, rgb }
+   with 8-bit RGB bytes, or null when undecodable. */
+function decodePng(dataUri) {
+  const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUri || '').trim());
+  if (!m) return null;
+  const buf = Buffer.from(m[1], 'base64');
+  if (buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47 || buf.readUInt32BE(4) !== 0x0d0a1a0a) return null;
+  let pos = 8;
+  let width = 0; let height = 0; let bitDepth = 0; let colorType = 0; let interlace = 0;
+  const idat = [];
+  while (pos + 8 <= buf.length) {
+    const len = buf.readUInt32BE(pos);
+    const type = buf.toString('latin1', pos + 4, pos + 8);
+    const data = buf.subarray(pos + 8, pos + 8 + len);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0); height = data.readUInt32BE(4);
+      bitDepth = data[8]; colorType = data[9]; interlace = data[12];
+    } else if (type === 'IDAT') {
+      idat.push(data);
+    } else if (type === 'IEND') {
+      break;
+    }
+    pos += 12 + len;
+  }
+  if (!width || !height || bitDepth !== 8 || interlace !== 0) return null;
+  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : colorType === 0 ? 1 : 0;
+  if (!channels) return null;
+  let raw;
+  try { raw = zlib.inflateSync(Buffer.concat(idat)); } catch { return null; }
+  const stride = width * channels;
+  if (raw.length < (stride + 1) * height) return null;
+  const px = Buffer.alloc(width * height * channels);
+  let prev = Buffer.alloc(stride);
+  for (let row = 0; row < height; row++) {
+    const filter = raw[row * (stride + 1)];
+    const line = raw.subarray(row * (stride + 1) + 1, (row + 1) * (stride + 1));
+    const out = px.subarray(row * stride, (row + 1) * stride);
+    const bpp = channels;
+    for (let i = 0; i < stride; i++) {
+      const a = i >= bpp ? out[i - bpp] : 0;
+      const b = prev[i];
+      const c = i >= bpp ? prev[i - bpp] : 0;
+      const v = line[i];
+      let pred = 0;
+      if (filter === 1) pred = a;
+      else if (filter === 2) pred = b;
+      else if (filter === 3) pred = Math.floor((a + b) / 2);
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a); const pb = Math.abs(p - b); const pc = Math.abs(p - c);
+        pred = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      out[i] = (v + pred) & 0xff;
+    }
+    prev = Buffer.from(out);
+  }
+  const rgb = Buffer.alloc(width * height * 3);
+  for (let i = 0; i < width * height; i++) {
+    if (channels === 3) {
+      rgb[i * 3] = px[i * 3]; rgb[i * 3 + 1] = px[i * 3 + 1]; rgb[i * 3 + 2] = px[i * 3 + 2];
+    } else if (channels === 4) {
+      const a = px[i * 4 + 3] / 255;
+      rgb[i * 3] = Math.round(px[i * 4] * a + 255 * (1 - a));
+      rgb[i * 3 + 1] = Math.round(px[i * 4 + 1] * a + 255 * (1 - a));
+      rgb[i * 3 + 2] = Math.round(px[i * 4 + 2] * a + 255 * (1 - a));
+    } else {
+      rgb[i * 3] = px[i]; rgb[i * 3 + 1] = px[i]; rgb[i * 3 + 2] = px[i];
+    }
+  }
+  return { width, height, rgb };
+}
 
 const PAGE = { w: 612, h: 792, margin: 54 };
 const LINE = 13.5;
@@ -50,6 +132,7 @@ function wrapRuns(runList, maxChars) {
 
 export function blocksToPdf(blocks, title, options = {}) {
   const pages = [];
+  const pageImgs = [];
   let ops = [];
   let y = PAGE.h - PAGE.margin;
 
@@ -64,10 +147,40 @@ export function blocksToPdf(blocks, title, options = {}) {
   const newPage = () => {
     const wm = watermarkOp();
     pages.push((wm ? `${wm}\n` : "") + ops.join("\n"));
+    pageImgs.push(curImgs);
+    curImgs = new Set();
     ops = [];
     y = PAGE.h - PAGE.margin;
   };
   const need = h => { if (y - h < PAGE.margin) newPage(); };
+  /* Embedded images: one XObject per distinct data URI, shared
+     across pages; pageImgs[i] is the set of image names the
+     i-th page's content stream references. */
+  const imageCache = new Map();
+  let curImgs = new Set();
+  const getImage = (dataUri) => {
+    if (imageCache.has(dataUri)) return imageCache.get(dataUri);
+    const decoded = decodePng(dataUri);
+    if (!decoded) throw new Error("blocksToPdf: undecodable PNG image block");
+    const img = {
+      name: `Im${imageCache.size + 1}`,
+      width: decoded.width,
+      height: decoded.height,
+      data: zlib.deflateSync(decoded.rgb)
+    };
+    imageCache.set(dataUri, img);
+    return img;
+  };
+  const drawImage = (b) => {
+    const img = getImage(b.dataUri);
+    const w = b.w || img.width;
+    const h = b.h || img.height;
+    need(h + 4);
+    const top = y;
+    ops.push(`q ${w} 0 0 ${h} ${PAGE.margin} ${(top - h).toFixed(1)} cm /${img.name} Do Q`);
+    curImgs.add(img.name);
+    y = top - h - 4;
+  };
   const textLine = (lineRuns, x, size, color) => {
     let cx = x;
     for (const r of lineRuns) {
@@ -138,10 +251,12 @@ export function blocksToPdf(blocks, title, options = {}) {
     else if (b.t === "p") para(b.text.replace(/^- /, "• "), 9.5, "0.16 0.18 0.24");
     else if (b.t === "list") for (const item of b.items) para(`• ${item}`, 9.5, "0.16 0.18 0.24", 10);
     else if (b.t === "table") table(b.head, b.rows);
+    else if (b.t === "img") drawImage(b);
   }
   {
     const wm = watermarkOp();
     pages.push((wm ? `${wm}\n` : "") + ops.join("\n"));
+    pageImgs.push(curImgs);
   }
 
   /* Optional footer, stamped AFTER layout — the total page count
@@ -163,10 +278,17 @@ export function blocksToPdf(blocks, title, options = {}) {
   const add = body => { objects.push(body); return objects.length; };
   const font1 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
   const font2 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  const imageIds = new Map();
+  for (const img of imageCache.values()) {
+    const id = add(`<< /Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /FlateDecode /Length ${img.data.length} >>\nstream\n${img.data.toString("latin1")}\nendstream`);
+    imageIds.set(img.name, id);
+  }
   const pageIds = [];
   const contentIds = pages.map(p => add(`<< /Length ${p.length} >>\nstream\n${p}\nendstream`));
   pages.forEach((_, i) => {
-    pageIds.push(add(`<< /Type /Page /Parent 0 0 R /MediaBox [0 0 ${PAGE.w} ${PAGE.h}] /Resources << /Font << /F1 ${font1} 0 R /F2 ${font2} 0 R >> >> /Contents ${contentIds[i]} 0 R >>`));
+    const xo = [...(pageImgs[i] || [])].map(n => `/${n} ${imageIds.get(n)} 0 R`).join(" ");
+    const xoPart = xo ? ` /XObject << ${xo} >>` : "";
+    pageIds.push(add(`<< /Type /Page /Parent 0 0 R /MediaBox [0 0 ${PAGE.w} ${PAGE.h}] /Resources << /Font << /F1 ${font1} 0 R /F2 ${font2} 0 R >>${xoPart} >> /Contents ${contentIds[i]} 0 R >>`));
   });
   const pagesId = add(`<< /Type /Pages /Kids [${pageIds.map(id => `${id} 0 R`).join(" ")}] /Count ${pageIds.length} >>`);
   /* fix the parent references now that the Pages id is known */

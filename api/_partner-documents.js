@@ -139,11 +139,21 @@ function agreementAcceptance(c) {
 }
 
 /* The partner's signed agreement: full text + his acceptance of
-   record. Null while the agreement is not signed. */
-export function partnerAgreementDocument(c) {
+   record. Null while the agreement is not signed. The §18
+   signature block is filled from the record (Dec 6, 2026 —
+   sign-flow audit fix): the executed copy names the Contractor
+   in full — entity, signatory name/title, address/email, date —
+   and carries IEC pre-signed. The HTML view fills the same
+   block through fillAgreementHtml at serve time. */
+export function partnerAgreementDocument(c, { iecSignatureImg = '' } = {}) {
   if (!c || (c.agreementStatus || 'pending') !== 'signed') return null;
   const acc = agreementAcceptance(c);
-  const blocks = agreementTextBlocks();
+  const blocks = fillAgreementBlocks(agreementTextBlocks(), c, {
+    iecSignatureImg,
+    signedName: c.agreementAcceptedName || c.name || '',
+    signedDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : '',
+    iecDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : ''
+  });
   blocks.push({ t: 'h2', text: 'Acceptance of record' });
   blocks.push({ t: 'p', text: `This is the signed copy of **${c.name || ''}**${c.company ? ` (${c.company})` : ''}, generated from IEC's records.` });
   for (const line of acc.lines) blocks.push({ t: 'p', text: line });
@@ -151,12 +161,25 @@ export function partnerAgreementDocument(c) {
     title: 'IEC Contractor Referral Agreement',
     version: (acc.acceptance && acc.acceptance.version) || c.agreementAcceptedVersion || agreementVersionId(),
     acceptance: acc.acceptance,
-    html: AGREEMENT_HTML + acc.html,
+    html: fillAgreementHtml(AGREEMENT_HTML, c, {
+      iecSignatureImg,
+      signedName: c.agreementAcceptedName || c.name || '',
+      signedDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : '',
+      iecDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : ''
+    }) + acc.html,
     blocks
   };
 }
 
 /* ---------------- the CNDA ---------------- */
+
+/* The signer's postal address as one line, from the record's
+   address fields (Step 1 collects all four; the office invite
+   may hold fewer). */
+export function signerAddress(c) {
+  return [c.addressStreet, c.addressCity, c.addressState, c.addressZip]
+    .filter(Boolean).join(', ');
+}
 
 /* The values the partner's record genuinely holds, in the
    central instrument's fill shape. Fields the record does not
@@ -164,18 +187,115 @@ export function partnerAgreementDocument(c) {
    bracketed placeholder, exactly as the central flow does. The
    purpose is the instrument's own pre-filled default and IEC's
    state is the instrument's own fact (the same choices the
-   owner-CNDA issuance makes). */
-export function cndaValues(c) {
-  const address = [c.addressStreet, c.addressCity, c.addressState, c.addressZip]
-    .filter(Boolean).join(', ');
+   owner-CNDA issuance makes).
+
+   Effective Date (Dec 6, 2026 — sign-flow audit fix): the
+   instrument's Effective Date is the date of the last signature
+   below, so it is NEVER a blank the record must hold. The
+   signing view passes today's date (the date the signer is
+   about to sign); the executed copy derives it from the
+   recorded signing timestamp. entityTypeState comes from the
+   record (Step 1 collects it, the same free-text shape the
+   client-CNDA flow collects); a record without it still shows
+   the instrument's own placeholder rather than an invented
+   entity type. */
+export function cndaValues(c, opts = {}) {
+  const address = signerAddress(c);
+  const signedAt = c.ndaSignedAt || null;
+  const effectiveDate = opts.effectiveDate
+    || (signedAt ? fmtDateUtc(signedAt) : '');
   return {
     party: c.company || c.name || '',
     address,
-    entityTypeState: '',
-    effectiveDate: '',
+    entityTypeState: c.entityTypeState || '',
+    effectiveDate,
     purpose: CNDA_DEFAULT_PURPOSE,
     iecState: CNDA_IEC_STATE
   };
+}
+
+/* ---------------- the agreement's signature block ---------------- */
+
+/* Fill the Contractor Referral Agreement's §18 signature block
+   from the record — the ONLY fill the instrument needs: its
+   preamble names the Contractor as "the individual or business
+   identified in the signature block below", so a filled block
+   IS the filled instrument. No clause is touched. The IEC line
+   is IEC pre-signed (DrMorgan's signature image when supplied,
+   his typed name otherwise — the central renderer's own
+   fallback); the Contractor line carries the typed signature
+   once signed, the record name in the pre-signing view (the
+   name the signer must type to execute). iecDate is the date
+   the executed copy is issued (the contractor's signing date);
+   the pre-signing view passes today. */
+const BLANK_BY = /By: _{5,}\s+Date: _{5,}/;
+const BLANK_ENTITY = /Entity \(if any\): _{5,}/;
+const BLANK_NAME_TITLE = /Name \/ Title: _{5,}/;
+const BLANK_ADDR_EMAIL = /Address \/ Email: _{5,}/;
+
+function agreementFillValues(c, opts = {}) {
+  const address = signerAddress(c);
+  const signedAt = c.agreementSignedAt || null;
+  const signedName = opts.signedName || c.agreementAcceptedName || c.name || '';
+  const signedDate = opts.signedDate || (signedAt ? fmtDateUtc(signedAt) : '');
+  const iecDate = opts.iecDate || signedDate || '';
+  return {
+    company: c.company || '',
+    name: c.name || '',
+    title: c.signerTitle || '—',
+    email: c.email || '',
+    address,
+    signedName,
+    signedDate,
+    iecDate
+  };
+}
+
+export function fillAgreementHtml(html, c, opts = {}) {
+  const v = agreementFillValues(c, opts);
+  const iecSig = opts.iecSignatureImg
+    ? `<img src="${opts.iecSignatureImg}" alt="Mohammed Morgan, MD" style="height:34px;vertical-align:middle">`
+    : '<em>Mohammed Morgan, MD</em>';
+  let out = String(html || '');
+  let seenBy = 0;
+  out = out.replace(new RegExp(BLANK_BY.source, 'g'), () => {
+    seenBy += 1;
+    return seenBy === 1
+      ? `By: ${iecSig}  Date: ${escapeHtml(v.iecDate)}`
+      : `By: ${escapeHtml(v.signedName)}  Date: ${escapeHtml(v.signedDate)}`;
+  });
+  out = out.replace(BLANK_ENTITY, `Entity (if any): ${escapeHtml(v.company)}`);
+  out = out.replace(BLANK_NAME_TITLE, `Name / Title: ${escapeHtml(v.name)} / ${escapeHtml(v.title)}`);
+  out = out.replace(BLANK_ADDR_EMAIL, `Address / Email: ${escapeHtml(v.address)} / ${escapeHtml(v.email)}`);
+  return out;
+}
+
+/* The same fill for the PDF blocks (plain-text lines): the two
+   "By:" lines are replaced in order (IEC first, Contractor
+   second); the IEC signature image rides as an img block ahead
+   of the IEC "By:" line when the caller supplies it. */
+export function fillAgreementBlocks(blocks, c, opts = {}) {
+  const v = agreementFillValues(c, opts);
+  const out = [];
+  let seenBy = 0;
+  for (const b of blocks || []) {
+    if (b.t !== 'p' || typeof b.text !== 'string') { out.push(b); continue; }
+    if (BLANK_BY.test(b.text)) {
+      seenBy += 1;
+      if (seenBy === 1) {
+        if (opts.iecSignatureImg) out.push({ t: 'img', dataUri: opts.iecSignatureImg, w: 140, h: 30 });
+        out.push({ t: 'p', text: `By: Mohammed Morgan, MD — Date: ${v.iecDate}` });
+      } else {
+        out.push({ t: 'p', text: `By: ${v.signedName} — Date: ${v.signedDate}` });
+      }
+      continue;
+    }
+    if (BLANK_ENTITY.test(b.text)) { out.push({ t: 'p', text: `Entity (if any): ${v.company}` }); continue; }
+    if (BLANK_NAME_TITLE.test(b.text)) { out.push({ t: 'p', text: `Name / Title: ${v.name} / ${v.title}` }); continue; }
+    if (BLANK_ADDR_EMAIL.test(b.text)) { out.push({ t: 'p', text: `Address / Email: ${v.address} / ${v.email}` }); continue; }
+    out.push(b);
+  }
+  return out;
 }
 
 const CNDA_ACCEPTANCE_TEXT =
@@ -234,20 +354,31 @@ export function partnerCndaDocument(c, { iecSignatureImg = '' } = {}) {
      record: a portal signer shows his typed signature and the
      date he signed (the same posture as the central CNDA
      renderer); an office-recorded signature keeps the held-by-
-     IEC line — no portal evidence is invented for it. */
+     IEC line — no portal evidence is invented for it. The block
+     is pre-filled per the named-counterparty standard (entity,
+     signatory name/title, address/email). The IEC date is the
+     date the executed copy is issued — the record's IEC signing
+     date, i.e. the counterparty's signing date. */
+  const iecDate = ndaAcc ? fmtDateUtc(ndaAcc.at) : '';
+  const cpAddress = signerAddress(c);
   const counterpartySigHtml = ndaAcc
     ? `<p>Signature: <em>${escapeHtml(ndaAcc.name)}</em></p>`
       + `<p>Name: ${escapeHtml(ndaAcc.name)}</p>`
+      + `<p>Title: ${escapeHtml(c.signerTitle || '—')}</p>`
+      + (cpAddress ? `<p>Address: ${escapeHtml(cpAddress)}</p>` : '')
       + (c.email ? `<p>Email: ${escapeHtml(c.email)}</p>` : '')
       + `<p>Date: ${escapeHtml(fmtDateUtc(ndaAcc.at))}</p>`
     : '<p>Signature: <em>signed electronically — the signature of record is held by IEC</em></p>'
       + `<p>Name: ${escapeHtml(c.name || '')}</p>`
+      + `<p>Title: ${escapeHtml(c.signerTitle || '—')}</p>`
+      + (cpAddress ? `<p>Address: ${escapeHtml(cpAddress)}</p>` : '')
       + (c.email ? `<p>Email: ${escapeHtml(c.email)}</p>` : '');
   const executionHtml = '<section class="execution"><h2>Execution</h2>'
     + '<p><strong>IN WITNESS WHEREOF</strong>, the Parties have executed this Agreement as of the Effective Date.</p>'
     + '<div class="signatures">'
     + '<div><h3>International Empire Consultants, Inc.</h3><p>(Pre-signed by IEC)</p>' + iecSig
-    + '<p>Name: Mohammed Morgan, MD</p><p>Title: Founder &amp; CEO</p></div>'
+    + '<p>Name: Mohammed Morgan, MD</p><p>Title: Founder &amp; CEO</p>'
+    + (iecDate ? `<p>Date: ${escapeHtml(iecDate)}</p>` : '') + '</div>'
     + `<div><h3>${escapeHtml(values.party)}</h3>`
     + counterpartySigHtml
     + '</div></div></section>';
@@ -275,13 +406,14 @@ export function partnerCndaDocument(c, { iecSignatureImg = '' } = {}) {
   blocks.push({ t: 'h2', text: 'Execution' });
   blocks.push({ t: 'p', text: 'IN WITNESS WHEREOF, the Parties have executed this Agreement as of the Effective Date.' });
   blocks.push({ t: 'p', text: '**International Empire Consultants, Inc.** (Pre-signed by IEC)' });
-  blocks.push({ t: 'p', text: `Signature: ${CNDA_SIGNATORY.name} — Name: ${CNDA_SIGNATORY.name} — Title: Founder & CEO` });
+  if (iecSignatureImg) blocks.push({ t: 'img', dataUri: iecSignatureImg, w: 140, h: 30 });
+  blocks.push({ t: 'p', text: `Signature: ${CNDA_SIGNATORY.name} — Name: ${CNDA_SIGNATORY.name} — Title: Founder & CEO${ndaAcc ? ` — Date: ${fmtDateUtc(ndaAcc.at)}` : ''}` });
   blocks.push({ t: 'p', text: `**${values.party}**` });
   blocks.push({
     t: 'p',
     text: ndaAcc
-      ? `Signature: ${ndaAcc.name} — Name: ${ndaAcc.name}${c.email ? ` — Email: ${c.email}` : ''} — Date: ${fmtDateUtc(ndaAcc.at)}`
-      : `Signature: signed electronically — the signature of record is held by IEC. Name: ${c.name || ''}${c.email ? ` — Email: ${c.email}` : ''}`
+      ? `Signature: ${ndaAcc.name} — Name: ${ndaAcc.name} — Title: ${c.signerTitle || '—'}${cpAddress ? ` — Address: ${cpAddress}` : ''}${c.email ? ` — Email: ${c.email}` : ''} — Date: ${fmtDateUtc(ndaAcc.at)}`
+      : `Signature: signed electronically — the signature of record is held by IEC. Name: ${c.name || ''} — Title: ${c.signerTitle || '—'}${cpAddress ? ` — Address: ${cpAddress}` : ''}${c.email ? ` — Email: ${c.email}` : ''}`
   });
   blocks.push({ t: 'h2', text: 'Acceptance of record' });
   if (ndaAcc) {
@@ -305,4 +437,4 @@ export function partnerCndaDocument(c, { iecSignatureImg = '' } = {}) {
   };
 }
 
-export const _internals = { fmtUtc, fmtDateUtc, acceptanceOf, ndaAcceptanceOf, agreementTextBlocks, cndaValues };
+export const _internals = { fmtUtc, fmtDateUtc, acceptanceOf, ndaAcceptanceOf, agreementTextBlocks, cndaValues, signerAddress, fillAgreementHtml, fillAgreementBlocks };

@@ -30,6 +30,7 @@
    Run: node scripts/partner-sign-link.test.mjs   (exit 1 on failure) */
 
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 
 const SECRET = 'test-signlink-secret';
 const DESK_SECRET = 'test-desk-secret';
@@ -160,10 +161,39 @@ function check(name, cond, extra) {
   else { failures++; console.error(`  FAIL — ${name}${extra ? ' :: ' + JSON.stringify(extra).slice(0, 300) : ''}`); }
 }
 
+/* Dec 6, 2026 — sign-flow audit fix: Step 1 now collects the
+   entity type/state (required — the CNDA's [ENTITY TYPE/STATE]
+   fills from it) and the signer's title (optional — the
+   counterparty signature block), and the address is required
+   (both instruments carry it). Every sign-start in this suite
+   goes through PROFILE, so the new fields ride along. */
 const PROFILE = (name, email, company) => ({
   name, email, company, contractorType: 'Consulting', phone: '617-555-0100',
-  street: '1 Main St', city: 'Boston', state: 'MA', zip: '02136'
+  street: '1 Main St', city: 'Boston', state: 'MA', zip: '02136',
+  entityTypeState: 'Test limited liability company, Delaware',
+  signerTitle: 'Test Managing Director'
 });
+/* The house date format — the instruments' own formatter
+   (short month, UTC), so the expected date is exactly what
+   the code renders. */
+const TODAY = docsMod._internals.fmtDateUtc(new Date().toISOString());
+const PLACEHOLDERS = ['[EFFECTIVE DATE]', '[ENTITY TYPE/STATE]', '[ADDRESS]', '[COUNTERPARTY NAME]', '[STATE]', '[PURPOSE]'];
+/* The minimal PDF writer emits text word-by-word (one Tj per
+   word, the spaces between words as their own Tj strings), so
+   a phrase never appears contiguously in the raw bytes.
+   Reconstruct what a reader sees: the literal strings of the
+   Tj operations, in order (the space runs already carry the
+   spacing), WinAnsi punctuation normalized back to its
+   Unicode form. */
+const WINANSI = { '\x91': '‘', '\x92': '’', '\x93': '“', '\x94': '”', '\x96': '–', '\x97': '—', '\x85': '…' };
+function pdfVisibleText(buf) {
+  const raw = Buffer.from(buf || '').toString('latin1');
+  const parts = [];
+  for (const m of raw.matchAll(/\((?:[^()\\]|\\.)*\) Tj/g)) {
+    parts.push(m[0].slice(1, -4).replace(/\\([()\\])/g, '$1').replace(/[\x91\x92\x93\x94\x96\x97\x85]/g, c => WINANSI[c]));
+  }
+  return parts.join('').replace(/\s+/g, ' ');
+}
 
 /* ================= sign-start: create, honeypot, validation ================= */
 console.log('sign-start');
@@ -177,6 +207,15 @@ let saraId = null;
   check('unknown contractor type -> 400', badType.statusCode === 400 && badType.payload.error === 'invalid_fields', badType.payload);
   const badEmail = await call('POST', 'sign-start', { cookie: null, body: PROFILE('Bad Email', 'not-an-email', 'Bad Co') });
   check('invalid email -> 400', badEmail.statusCode === 400 && badEmail.payload.error === 'invalid_fields', badEmail.payload);
+  /* Dec 6, 2026 — sign-flow audit fix: the CNDA cannot fill
+     without the entity type/state and the address, so Step 1
+     refuses without them (no record is created). */
+  const noEntity = await call('POST', 'sign-start', { cookie: null, body: { ...PROFILE('No Entity', 'noentity@example.test', 'No Entity Co'), entityTypeState: '' } });
+  check('missing entity type/state -> 400 invalid_fields', noEntity.statusCode === 400 && noEntity.payload.error === 'invalid_fields', noEntity.payload);
+  check('missing entity type/state created no record', !(await storeMod.readContractorByEmail('noentity@example.test')));
+  const noStreet = await call('POST', 'sign-start', { cookie: null, body: { ...PROFILE('No Street', 'nostreet@example.test', 'No Street Co'), street: '' } });
+  check('missing street address -> 400 invalid_fields', noStreet.statusCode === 400 && noStreet.payload.error === 'invalid_fields', noStreet.payload);
+  check('missing street address created no record', !(await storeMod.readContractorByEmail('nostreet@example.test')));
 
   const r = await call('POST', 'sign-start', { cookie: null, body: PROFILE('Sara Lindqvist', 'sara@example.test', 'Lindqvist Advisory LLC') });
   check('sign-start creates the record and returns the signing token',
@@ -188,6 +227,11 @@ let saraId = null;
   check('record state: invited, source sign-link, both pending',
     row.status === 'invited' && row.source === 'sign-link' && row.ndaStatus === 'pending'
     && row.agreementStatus === 'pending', row);
+  check('record stores the signing identity Step 1 collected (entity, title, address)',
+    row.entityTypeState === 'Test limited liability company, Delaware'
+    && row.signerTitle === 'Test Managing Director'
+    && row.addressStreet === '1 Main St' && row.addressCity === 'Boston'
+    && row.addressState === 'MA' && row.addressZip === '02136', row);
   check('signing hash stored (the raw token is not in the row shape)',
     !!(await storeMod.readSigningHash(saraId)) && !JSON.stringify(row).includes(saraToken));
 }
@@ -221,6 +265,18 @@ console.log('sign-cnda');
   const allText = (g.payload.sections || []).map(s => s.text).join('\n');
   check('sections carry the signer identity filled in (party name present, placeholder gone)',
     allText.includes('Lindqvist Advisory LLC') && !allText.includes('[COUNTERPARTY NAME]'));
+  /* Dec 6, 2026 — sign-flow audit fix: the Dec 6 audit found
+     the CNDA served with [EFFECTIVE DATE], [ENTITY
+     TYPE/STATE] and [ADDRESS] blank. The served text must
+     carry NONE of the instrument's six placeholders: the
+     Effective Date is today (the date of the last signature),
+     the entity type/state and the address come from Step 1. */
+  check('served CNDA has NO bracketed placeholder left (the Dec 6 audit failure)',
+    PLACEHOLDERS.every(p => !allText.includes(p)), PLACEHOLDERS.filter(p => allText.includes(p)));
+  check('served CNDA shows the effective date (today), the entity type/state, and the address',
+    allText.includes(TODAY)
+    && allText.includes('Test limited liability company, Delaware')
+    && allText.includes('1 Main St, Boston, MA, 02136'), allText.slice(0, 400));
   check('served CNDA carries no banned names (the text of record new signers sign)',
     restatement.CNDA_BANNED_NAMES.every(b => !allText.includes(b)), restatement.CNDA_BANNED_NAMES.filter(b => allText.includes(b)));
   check('the blank execution block is not served for reading',
@@ -265,6 +321,24 @@ console.log('sign-agreement');
   check('sign-agreement serves the full agreement + fee schedule',
     g.statusCode === 200 && g.payload.ok && g.payload.html.includes('EXHIBIT A')
     && g.payload.html.includes('5. Compensation') && !!g.payload.schedule, g.payload && g.payload.version);
+  /* Dec 6, 2026 — sign-flow audit fix: Step 3 used to serve
+     the generic agreement with a blank §18 signature block
+     (the Dec 6 audit never got to verify it). The served
+     agreement must render FILLED: entity, signatory
+     name/title, address/email, today's date — and IEC
+     pre-signed with DrMorgan's signature image. The only
+     blank that may remain is none: the Contractor "By:" line
+     carries the record name the signer must type to execute. */
+  check('served agreement §18 signature block is filled (no blank lines left)',
+    !g.payload.html.includes('___'), (g.payload.html.match(/_{3,}/g) || []));
+  check('served agreement names the Contractor in the signature block (entity, name/title, address/email)',
+    g.payload.html.includes('Entity (if any): Lindqvist Advisory LLC')
+    && g.payload.html.includes('Name / Title: Sara Lindqvist / Test Managing Director')
+    && g.payload.html.includes('Address / Email: 1 Main St, Boston, MA, 02136 / sara@example.test'));
+  check('served agreement dates both signature lines today and pre-signs IEC',
+    g.payload.html.includes(`By: Sara Lindqvist  Date: ${TODAY}`)
+    && g.payload.html.includes(`Date: ${TODAY}`)
+    && g.payload.html.includes('data:image/png;base64,'));
   const wrong = await call('POST', 'sign-agreement', { cookie: null, body: { token: saraToken, typedName: 'Someone Else', accept: true } });
   check('mismatched typed name -> 400 name_mismatch', wrong.statusCode === 400 && wrong.payload.error === 'name_mismatch', wrong.payload);
   const r = await call('POST', 'sign-agreement', { cookie: null, body: { token: saraToken, typedName: 'Sara Lindqvist', accept: true } });
@@ -292,9 +366,45 @@ let saraSession = null;
   check('partner email carries the activation link from info@',
     partnerMail && partnerMail.from.includes('info@iecincglobal.com')
     && partnerMail.text.includes('action=activate&token='), partnerMail && partnerMail.subject);
+  /* Dec 6, 2026 — DrMorgan's requirement, proven here: the
+     sign-complete email carries BOTH executed PDFs — filled,
+     dated, signed by both parties — and says so in its body. */
+  check('partner email names the attached executed copies in its body',
+    partnerMail && partnerMail.text.includes('Your executed copies of both agreements are attached'));
+  const atts = (partnerMail && partnerMail.attachments) || [];
+  check('sign-complete email carries exactly two PDF attachments (CNDA + Agreement)',
+    atts.length === 2
+    && atts.some(a => a.filename.startsWith('IEC-CNDA-') && a.filename.endsWith('.pdf'))
+    && atts.some(a => a.filename.startsWith('IEC-Contractor-Referral-Agreement-') && a.filename.endsWith('.pdf')),
+    atts.map(a => a.filename));
+  for (const a of atts) {
+    const buf = Buffer.from(a.content || '', 'base64');
+    const raw = buf.toString('latin1');
+    const pdfText = pdfVisibleText(buf);
+    const isCnda = a.filename.startsWith('IEC-CNDA-');
+    check(`executed ${isCnda ? 'CNDA' : 'Agreement'} PDF is a valid PDF with the signer + IEC named`,
+      buf.subarray(0, 5).toString() === '%PDF-'
+      && pdfText.includes('Sara Lindqvist')
+      && pdfText.includes('Mohammed Morgan, MD')
+      && pdfText.includes(TODAY));
+    /* The CNDA's Schedules A/B carry blank introduction-record
+       forms (Introduced Party / Opportunity / Date) — part of
+       the instrument's own text, not placeholders to fill — so
+       the CNDA assertion is the six bracketed placeholders
+       only; the Agreement's only underscores were its §18
+       block, so it asserts both. */
+    check(`executed ${isCnda ? 'CNDA' : 'Agreement'} PDF has no bracketed placeholder left${isCnda ? '' : ' and no blank signature line'}`,
+      PLACEHOLDERS.every(p => !pdfText.includes(p)) && (isCnda || !pdfText.includes('___')),
+      PLACEHOLDERS.filter(p => pdfText.includes(p)));
+    check(`executed ${isCnda ? 'CNDA' : 'Agreement'} PDF carries IEC's script signature image`,
+      raw.includes('/Subtype /Image') && raw.includes('/Im1 Do'));
+  }
   check('office notification names the signing (full profile pattern)',
     officeMail && officeMail.subject.includes('signed from the sign link')
     && officeMail.text.includes('Lindqvist Advisory LLC'), officeMail && officeMail.subject);
+  check('office notification carries the entity type/state and title',
+    officeMail && officeMail.text.includes('Entity type and state: Test limited liability company, Delaware')
+    && officeMail.text.includes('Title: Test Managing Director'), officeMail && officeMail.text);
   check('signing token consumed at completion', !(await storeMod.readSigningHash(saraId)));
   const dead = await call('GET', 'sign-cnda', { cookie: null, query: `token=${encodeURIComponent(saraToken)}` });
   check('the consumed signing token no longer resolves (401)', dead.statusCode === 401, dead.payload);
@@ -325,6 +435,24 @@ console.log('signed-in view');
     && cnda.payload.html.includes('Signed in the IEC Partner Portal'), cnda.payload && cnda.payload.acceptance);
   const pdf = await call('GET', 'my-cnda-pdf', { cookie: saraSession });
   check('my-cnda-pdf serves a PDF', pdf.statusCode === 200 && String(pdf.headers['content-type'] || '').includes('application/pdf'), pdf.headers);
+  /* Dec 6, 2026 — the in-portal executed PDFs are the same
+     copies the sign-complete email attached: filled, dated,
+     IEC's script signature embedded. */
+  const cndaPdfRaw = Buffer.from(pdf.payload || '').toString('latin1');
+  const cndaPdfText = pdfVisibleText(pdf.payload);
+  check('my-cnda-pdf is the executed copy (signer + IEC + today + signature image, no placeholders)',
+    cndaPdfText.includes('Sara Lindqvist') && cndaPdfText.includes('Mohammed Morgan, MD')
+    && cndaPdfText.includes(TODAY) && cndaPdfRaw.includes('/Subtype /Image')
+    && PLACEHOLDERS.every(p => !cndaPdfText.includes(p)));
+  const agrPdf = await call('GET', 'my-agreement-pdf', { cookie: saraSession });
+  check('my-agreement-pdf serves a PDF', agrPdf.statusCode === 200 && String(agrPdf.headers['content-type'] || '').includes('application/pdf'), agrPdf.headers);
+  const agrPdfRaw = Buffer.from(agrPdf.payload || '').toString('latin1');
+  const agrPdfText = pdfVisibleText(agrPdf.payload);
+  check('my-agreement-pdf is the executed copy (filled §18 + IEC signature image, no blank lines)',
+    agrPdfText.includes('Sara Lindqvist') && agrPdfText.includes('Mohammed Morgan, MD')
+    && agrPdfText.includes('Entity (if any): Lindqvist Advisory LLC')
+    && agrPdfText.includes('Name / Title: Sara Lindqvist / Test Managing Director')
+    && agrPdfRaw.includes('/Subtype /Image') && !agrPdfText.includes('___'));
 }
 
 /* ================= documents: portal evidence vs office line ================= */
@@ -340,6 +468,26 @@ console.log('documents');
   const blocksText = doc.blocks.map(b => b.text).join('\n');
   check('portal signer PDF blocks carry the same evidence',
     blocksText.includes('Signed in the IEC Partner Portal by') && blocksText.includes('Sara Lindqvist'));
+  check('portal signer executed copy fills the counterparty block (title, address, effective date)',
+    blocksText.includes('Title: Test Managing Director')
+    && blocksText.includes('1 Main St, Boston, MA, 02136')
+    && blocksText.includes(TODAY)
+    && PLACEHOLDERS.every(p => !blocksText.includes(p)));
+  /* Dec 6, 2026 — the signed agreement document: §18 filled
+     from the record, IEC's signature image riding as an img
+     block for the PDF. */
+  const sigUri = 'data:image/png;base64,' + fs.readFileSync('api/_assets/iec-signature.png').toString('base64');
+  const adoc = docsMod.partnerAgreementDocument(sara, { iecSignatureImg: sigUri });
+  check('signed agreement document fills §18 (entity, name/title, address/email, dates)',
+    adoc
+    && adoc.blocks.some(b => b.text && b.text.includes('Entity (if any): Lindqvist Advisory LLC'))
+    && adoc.blocks.some(b => b.text && b.text.includes('Name / Title: Sara Lindqvist / Test Managing Director'))
+    && adoc.blocks.some(b => b.text && b.text.includes('Address / Email: 1 Main St, Boston, MA, 02136 / sara@example.test'))
+    && adoc.blocks.some(b => b.text && b.text.includes(`By: Sara Lindqvist — Date: ${TODAY}`))
+    && adoc.blocks.some(b => b.text && b.text.includes(`By: Mohammed Morgan, MD — Date: ${TODAY}`)));
+  check('signed agreement document carries the IEC signature image block and a filled HTML copy',
+    adoc && adoc.blocks.some(b => b.t === 'img' && b.dataUri === sigUri)
+    && !adoc.html.includes('___') && adoc.html.includes('data:image/png;base64,'));
 
   await call('POST', 'register', { cookie: null, body: { name: 'Paper Pete', email: 'pete@example.test', company: 'Pete Paper Co' } });
   const peteId = (await storeMod.readContractorByEmail('pete@example.test')).id;
