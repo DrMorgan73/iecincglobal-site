@@ -32,6 +32,16 @@
       step1_p: 'Tell us who is signing. These details fill your agreements.',
       f_name: 'Full legal name',
       f_company: 'Company / business name',
+      /* Dec 6, 2026 — sign-flow audit fix: the CNDA names the
+         Counterparty as its entity type and state, and its
+         signature block carries the signer's title — both are
+         collected here because no record holds them yet. The
+         address is likewise required: it appears in both
+         instruments. */
+      f_entity: 'Entity type and state',
+      f_entity_ph: 'e.g., Delaware limited liability company',
+      f_title: 'Your title',
+      f_title_ph: 'e.g., Managing Director',
       f_email: 'Email',
       f_phone: 'Phone',
       f_type: 'Type of business',
@@ -58,7 +68,7 @@
       accept_btn: 'Accept and sign',
       signing: 'Recording your signature…',
       done_t: 'Your signatures are recorded',
-      done_p: 'Both instruments are signed on your record. We have emailed your personal activation link — open it to enter your portal: your dashboard, your client registrations, and your pipeline. The link is yours alone; please do not forward it. It stays valid for 7 days.',
+      done_p: 'Both instruments are signed on your record. We have emailed your personal activation link — open it to enter your portal: your dashboard, your client registrations, and your pipeline. Your executed copies of both agreements are attached to that email — filled, dated, and signed — for your records. The link is yours alone; please do not forward it. It stays valid for 7 days.',
       done_p2: 'If the email does not arrive within a few minutes, check your spam folder — or write to info@iecincglobal.com.',
       err_fields: 'Complete every required field before continuing.',
       err_dup: 'This email is already registered with the IEC partner program. If that is you, write to info@iecincglobal.com and we will take it from there.',
@@ -80,6 +90,10 @@
       step1_p: 'Díganos quién firma. Estos datos completan sus acuerdos.',
       f_name: 'Nombre legal completo',
       f_company: 'Nombre de la empresa / negocio',
+      f_entity: 'Tipo de entidad y estado',
+      f_entity_ph: 'p. ej., sociedad de responsabilidad limitada de Delaware',
+      f_title: 'Su cargo',
+      f_title_ph: 'p. ej., Director general',
       f_email: 'Correo electrónico',
       f_phone: 'Teléfono',
       f_type: 'Tipo de negocio',
@@ -106,7 +120,7 @@
       accept_btn: 'Aceptar y firmar',
       signing: 'Registrando su firma…',
       done_t: 'Sus firmas están registradas',
-      done_p: 'Ambos instrumentos están firmados en su expediente. Le enviamos por correo su enlace personal de activación: ábralo para entrar a su portal: su panel, sus registros de clientes y su cartera. El enlace es solo suyo; por favor no lo reenvíe. Es válido por 7 días.',
+      done_p: 'Ambos instrumentos están firmados en su expediente. Le enviamos por correo su enlace personal de activación: ábralo para entrar a su portal: su panel, sus registros de clientes y su cartera. Sus copias ejecutadas de ambos acuerdos van adjuntas a ese correo — completadas, fechadas y firmadas — para sus archivos. El enlace es solo suyo; por favor no lo reenvíe. Es válido por 7 días.',
       done_p2: 'Si el correo no llega en unos minutos, revise su carpeta de correo no deseado, o escriba a info@iecincglobal.com.',
       err_fields: 'Complete todos los campos obligatorios antes de continuar.',
       err_dup: 'Este correo ya está registrado en el programa de socios de IEC. Si es usted, escriba a info@iecincglobal.com y nosotros nos encargamos.',
@@ -176,13 +190,15 @@
       '<p class="pp-p">' + esc(t('step1_p')) + '</p><div class="pp-form-grid">' +
       '<div><label class="pp-label" for="sg-name">' + esc(t('f_name')) + '</label><input class="pp-input" id="sg-name" autocomplete="name" required></div>' +
       '<div><label class="pp-label" for="sg-company">' + esc(t('f_company')) + '</label><input class="pp-input" id="sg-company" autocomplete="organization" required></div>' +
+      '<div><label class="pp-label" for="sg-entity">' + esc(t('f_entity')) + '</label><input class="pp-input" id="sg-entity" placeholder="' + esc(t('f_entity_ph')) + '" required></div>' +
+      '<div><label class="pp-label" for="sg-title">' + esc(t('f_title')) + '</label><input class="pp-input" id="sg-title" placeholder="' + esc(t('f_title_ph')) + '"></div>' +
       '<div><label class="pp-label" for="sg-email">' + esc(t('f_email')) + '</label><input class="pp-input" id="sg-email" type="email" autocomplete="email" required></div>' +
       '<div><label class="pp-label" for="sg-phone">' + esc(t('f_phone')) + '</label><input class="pp-input" id="sg-phone" autocomplete="tel" required></div>' +
       '<div><label class="pp-label" for="sg-type">' + esc(t('f_type')) + '</label><select class="pp-input" id="sg-type">' + typeOpts + '</select></div>' +
-      '<div><label class="pp-label" for="sg-street">' + esc(t('f_street')) + '</label><input class="pp-input" id="sg-street" autocomplete="street-address"></div>' +
-      '<div><label class="pp-label" for="sg-city">' + esc(t('f_city')) + '</label><input class="pp-input" id="sg-city" autocomplete="address-level2"></div>' +
-      '<div><label class="pp-label" for="sg-state">' + esc(t('f_state')) + '</label><input class="pp-input" id="sg-state" autocomplete="address-level1"></div>' +
-      '<div><label class="pp-label" for="sg-zip">' + esc(t('f_zip')) + '</label><input class="pp-input" id="sg-zip" autocomplete="postal-code"></div>' +
+      '<div><label class="pp-label" for="sg-street">' + esc(t('f_street')) + '</label><input class="pp-input" id="sg-street" autocomplete="street-address" required></div>' +
+      '<div><label class="pp-label" for="sg-city">' + esc(t('f_city')) + '</label><input class="pp-input" id="sg-city" autocomplete="address-level2" required></div>' +
+      '<div><label class="pp-label" for="sg-state">' + esc(t('f_state')) + '</label><input class="pp-input" id="sg-state" autocomplete="address-level1" required></div>' +
+      '<div><label class="pp-label" for="sg-zip">' + esc(t('f_zip')) + '</label><input class="pp-input" id="sg-zip" autocomplete="postal-code" required></div>' +
       '<div><label class="pp-label" for="sg-website">' + esc(t('f_website')) + '</label><input class="pp-input" id="sg-website"></div>' +
       '<div><label class="pp-label" for="sg-heard">' + esc(t('f_heard')) + '</label><input class="pp-input" id="sg-heard"></div>' +
       '</div><div><label class="pp-label" for="sg-notes">' + esc(t('f_notes')) + '</label><textarea class="pp-input" id="sg-notes" rows="3"></textarea></div>' +
@@ -202,6 +218,7 @@
       api('sign-start', { body: {
         name: val('sg-name'), company: val('sg-company'), email: val('sg-email'),
         phone: val('sg-phone'), contractorType: val('sg-type'),
+        entityTypeState: val('sg-entity'), signerTitle: val('sg-title'),
         street: val('sg-street'), city: val('sg-city'), state: val('sg-state'), zip: val('sg-zip'),
         website: val('sg-website'), heardAbout: val('sg-heard'), notes: val('sg-notes'),
         company_site_hp: val('sg-hp'),

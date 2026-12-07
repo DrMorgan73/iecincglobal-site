@@ -149,7 +149,7 @@ import {
   issueClientCnda, reissueClientCnda, resolveClientCndaToken,
   publicCndaView, signClientCnda, loadIecSignatureDataUri
 } from './_client-cnda.js';
-import { partnerAgreementDocument, partnerCndaDocument, cndaValues } from './_partner-documents.js';
+import { partnerAgreementDocument, partnerCndaDocument, cndaValues, fillAgreementHtml, fmtDateUtc } from './_partner-documents.js';
 import { qrSvg } from './_qr.js';
 import { blocksToPdf } from './_data-assets-pdf.js';
 import { FEE_SCHEDULE, referralFee, feeExamples, formatUSD } from './_contractors-fees.js';
@@ -297,6 +297,8 @@ function publicContractor(c) {
     addressCity: c.addressCity || '',
     addressState: c.addressState || '',
     addressZip: c.addressZip || '',
+    entityTypeState: c.entityTypeState || '',
+    signerTitle: c.signerTitle || '',
     website: c.website || '',
     heardAbout: c.heardAbout || '',
     notes: c.notes || '',
@@ -362,6 +364,8 @@ function signupProfileLines(p) {
   return [
     ['Name', p.name], ['Company', p.company], ['Email', p.email],
     ['Contractor type', p.contractorType || '—'],
+    ['Entity type and state', p.entityTypeState || '—'],
+    ['Title', p.signerTitle || '—'],
     ['Phone', p.phone || '—'],
     ['Business address', address || '—'],
     ['Website', p.website || '—'],
@@ -607,13 +611,48 @@ async function sendRecoveryEmail(c, activationUrl) {
    percentage content — economics live in the signed agreement. */
 const SIGN_COMPLETE_SUBJECT = 'Your IEC Partner Portal is ready — activate your account';
 
-function buildSignCompleteEmail(c, activationUrl) {
+/* Executed instruments (Dec 6, 2026 — DrMorgan's requirement):
+   both signed agreements as PDFs — filled, dated, signed by
+   both parties — generated from the record of THIS signing and
+   attached to the sign-complete email. The CNDA carries IEC's
+   script signature; the agreement carries the filled §18
+   signature block with IEC pre-signed. Filenames are
+   descriptive and dated so the signer's records stay
+   identifiable. Throws when a document cannot be built — the
+   caller turns that into a retryable 502, never a half-signed
+   mail. */
+function buildExecutedPdfs(c) {
+  const iecSig = loadIecSignatureDataUri() || '';
+  const cnda = partnerCndaDocument(c, { iecSignatureImg: iecSig });
+  const agreement = partnerAgreementDocument(c, { iecSignatureImg: iecSig });
+  if (!cnda || !agreement) throw new Error('executed PDFs require both signatures on the record');
+  const dateTag = (c.agreementSignedAt || c.ndaSignedAt || new Date().toISOString()).slice(0, 10);
+  const stamp = (doc) => `${doc.title} — ${c.company || c.name || ''} — ${dateTag}`;
+  return [
+    {
+      filename: `IEC-CNDA-${dateTag}.pdf`,
+      content: Buffer.from(blocksToPdf(cnda.blocks, stamp(cnda), { footer: cnda.title })).toString('base64'),
+      content_type: 'application/pdf'
+    },
+    {
+      filename: `IEC-Contractor-Referral-Agreement-${dateTag}.pdf`,
+      content: Buffer.from(blocksToPdf(agreement.blocks, stamp(agreement), { footer: agreement.title })).toString('base64'),
+      content_type: 'application/pdf'
+    }
+  ];
+}
+
+function buildSignCompleteEmail(c, activationUrl, attachments = []) {
   const first = String(c.name || '').trim().split(/\s+/)[0] || 'there';
+  const attachedNote = attachments.length
+    ? 'Your executed copies of both agreements are attached to this email — filled, dated, and signed — for your records. Your signed copies are also kept on your portal, under My CNDA and My Agreement.'
+    : '';
   const text = [
     `Dear ${first},`,
     '',
     'Thank you — your signatures are recorded: the IEC confidentiality agreement (CNDA) and the IEC Contractor Referral Agreement are both signed on your record.',
     '',
+    ...(attachedNote ? [attachedNote, ''] : []),
     'Your IEC Partner Portal account is ready. Activate it with your personal link below — it opens your portal: your dashboard, your client registrations, and your pipeline.',
     '',
     'Activate your portal:',
@@ -630,6 +669,7 @@ function buildSignCompleteEmail(c, activationUrl) {
     '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1a1a1a;line-height:1.55">',
     `<p>Dear ${escapeHtml(first)},</p>`,
     '<p>Thank you — your signatures are recorded: the IEC confidentiality agreement (CNDA) and the IEC Contractor Referral Agreement are both signed on your record.</p>',
+    ...(attachedNote ? [`<p>${escapeHtml(attachedNote)}</p>`] : []),
     '<p>Your <strong>IEC Partner Portal</strong> account is ready. Activate it with your personal link below — it opens your portal: your dashboard, your client registrations, and your pipeline.</p>',
     `<p style="margin:22px 0"><a href="${escapeHtml(activationUrl)}" style="background:#1a3a5c;color:#ffffff;padding:12px 22px;text-decoration:none;border-radius:4px;font-weight:bold">Activate your Partner Portal</a></p>`,
     `<p style="font-size:12px;color:#555555">If the button does not open, use this link:<br><a href="${escapeHtml(activationUrl)}">${escapeHtml(activationUrl)}</a></p>`,
@@ -643,12 +683,13 @@ function buildSignCompleteEmail(c, activationUrl) {
     from: INVITE_MAIL_FROM,
     to: [c.email],
     subject: SIGN_COMPLETE_SUBJECT,
-    text, html
+    text, html,
+    ...(attachments.length ? { attachments } : {})
   };
 }
 
-async function sendSignCompleteEmail(c, activationUrl) {
-  return sendPartnerEmail(buildSignCompleteEmail(c, activationUrl));
+async function sendSignCompleteEmail(c, activationUrl, attachments = []) {
+  return sendPartnerEmail(buildSignCompleteEmail(c, activationUrl, attachments));
 }
 
 /* Office notification for a completed sign-from-link signing
@@ -1060,7 +1101,12 @@ function cndaVersionId() { return CNDA_TEXT_SHA256; }
    what he signs is exactly what his copy shows. Served only
    to the holder of his own signing or activation token. */
 function cndaSignView(c) {
-  const values = cndaValues(c);
+  /* Effective Date is the date of the last signature: in the
+     signing view that is today, the date the signer is about to
+     sign (Dec 6, 2026 — sign-flow audit fix: the instrument's
+     [EFFECTIVE DATE] placeholder can never fill from the
+     record, because the record holds no such date). */
+  const values = cndaValues(c, { effectiveDate: fmtDateUtc(new Date().toISOString()) });
   /* The last text is the blank execution block; the typed
      signature on the signing page IS the execution, so it is
      not served for reading (the same slice the partner's own
@@ -1534,6 +1580,14 @@ export default async function handler(req, res) {
     const token = String(url.searchParams.get('token') || '');
     const c = await resolveActivationToken(token);
     if (!c) return json(res, { ok: false, error: 'invalid_token' }, 401);
+    /* Dec 6, 2026 — sign-flow audit fix: the in-portal door
+       serves the agreement with its §18 signature block
+       FILLED from the record, never the generic blank
+       template. (Office-invited records without an entity
+       type/state still show the record's own values; the
+       office collects the entity field at invitation — the
+       same gap the /sign door closed at Step 1.) */
+    const today = fmtDateUtc(new Date().toISOString());
     return json(res, {
       ok: true,
       version: agreementVersionId(),
@@ -1551,9 +1605,15 @@ export default async function handler(req, res) {
       profile: {
         phone: c.phone || '', addressStreet: c.addressStreet || '',
         addressCity: c.addressCity || '', addressState: c.addressState || '',
-        addressZip: c.addressZip || '', website: c.website || ''
+        addressZip: c.addressZip || '', website: c.website || '',
+        entityTypeState: c.entityTypeState || '', signerTitle: c.signerTitle || ''
       },
-      html: AGREEMENT_HTML
+      html: fillAgreementHtml(AGREEMENT_HTML, c, {
+        iecSignatureImg: loadIecSignatureDataUri() || '',
+        signedName: c.agreementAcceptedName || c.name || '',
+        signedDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : today,
+        iecDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : today
+      })
     });
   }
 
@@ -1778,7 +1838,20 @@ export default async function handler(req, res) {
     const email = str(body.email, 120).toLowerCase();
     const company = str(body.company, 160);
     const contractorType = str(body.contractorType, 60);
-    if (!name || !emailOk(email) || !company || !CONTRACTOR_TYPES.includes(contractorType)) {
+    /* Dec 6, 2026 — sign-flow audit fix: the CNDA's
+       [ENTITY TYPE/STATE] placeholder and [ADDRESS] can only
+       fill from what the signer enters here, so both are
+       required at Step 1 (entity type/state as free text — the
+       same shape the client-CNDA flow collects; the title is
+       optional and fills the counterparty signature block). */
+    const entityTypeState = str(body.entityTypeState, 160);
+    const signerTitle = str(body.signerTitle, 120);
+    const addressStreet = str(body.street, 200);
+    const addressCity = str(body.city, 120);
+    const addressState = str(body.state, 80);
+    const addressZip = str(body.zip, 20);
+    if (!name || !emailOk(email) || !company || !CONTRACTOR_TYPES.includes(contractorType)
+      || !entityTypeState || !addressStreet || !addressCity || !addressState || !addressZip) {
       return json(res, { ok: false, error: 'invalid_fields' }, 400);
     }
     if (signStartThrottled(req, email)) {
@@ -1790,10 +1863,8 @@ export default async function handler(req, res) {
     const profile = {
       name, company, email, contractorType,
       phone: str(body.phone, 40),
-      addressStreet: str(body.street, 200),
-      addressCity: str(body.city, 120),
-      addressState: str(body.state, 80),
-      addressZip: str(body.zip, 20),
+      addressStreet, addressCity, addressState, addressZip,
+      entityTypeState, signerTitle,
       website: str(body.website, 300),
       heardAbout: str(body.heardAbout, 500),
       notes: str(body.notes, 2000)
@@ -1823,7 +1894,8 @@ export default async function handler(req, res) {
         contractorType: profile.contractorType,
         phone: profile.phone, addressStreet: profile.addressStreet,
         addressCity: profile.addressCity, addressState: profile.addressState,
-        addressZip: profile.addressZip, website: profile.website,
+        addressZip: profile.addressZip, entityTypeState: profile.entityTypeState,
+        signerTitle: profile.signerTitle, website: profile.website,
         heardAbout: profile.heardAbout, notes: profile.notes,
         signingTokenHash: hashToken(token)
       });
@@ -1912,6 +1984,15 @@ export default async function handler(req, res) {
     const token = String(url.searchParams.get('token') || '');
     const c = await resolveSigningToken(token);
     if (!c) return json(res, { ok: false, error: 'invalid_token' }, 401);
+    /* Dec 6, 2026 — sign-flow audit fix: Step 3 renders the
+       agreement with its §18 signature block FILLED from the
+       record (entity, signatory name/title, address/email,
+       today's date) and IEC pre-signed — the generic blank
+       template never reaches the signer. The Contractor "By:"
+       line carries the record name the signer must type to
+       execute; the typed signature itself is recorded at POST. */
+    const today = fmtDateUtc(new Date().toISOString());
+    const iecSig = await loadIecSignatureDataUri();
     return json(res, {
       ok: true,
       version: agreementVersionId(),
@@ -1920,7 +2001,12 @@ export default async function handler(req, res) {
       ndaStatus: c.ndaStatus,
       acceptance: agreementAcceptance(c),
       schedule: publicSchedule(),
-      html: AGREEMENT_HTML
+      html: fillAgreementHtml(AGREEMENT_HTML, c, {
+        iecSignatureImg: iecSig || '',
+        signedName: c.agreementAcceptedName || c.name || '',
+        signedDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : today,
+        iecDate: c.agreementSignedAt ? fmtDateUtc(c.agreementSignedAt) : today
+      })
     });
   }
 
@@ -1983,7 +2069,18 @@ export default async function handler(req, res) {
     }
     const activationToken = mintActivationToken(c.id);
     if (!activationToken) return json(res, { ok: false, error: 'not_configured' }, 503);
-    const mail = await sendSignCompleteEmail(c, activationUrlFor(activationToken));
+    /* Executed PDFs first: generation failure is a 502 with the
+       signing token still alive, so the partner can retry — the
+       activation link and the email never go out without the
+       executed copies attached. */
+    let attachments = [];
+    try {
+      attachments = buildExecutedPdfs(c);
+    } catch (err) {
+      console.error('sign-complete: executed PDF generation failed', err);
+      return json(res, { ok: false, error: 'pdf_failed' }, 502);
+    }
+    const mail = await sendSignCompleteEmail(c, activationUrlFor(activationToken), attachments);
     if (!mail.sent) {
       return json(res, { ok: false, error: mail.reason },
         mail.reason === 'not_configured' ? 503 : 502);
@@ -1997,6 +2094,7 @@ export default async function handler(req, res) {
       contractorType: c.contractorType || '', phone: c.phone || '',
       addressStreet: c.addressStreet || '', addressCity: c.addressCity || '',
       addressState: c.addressState || '', addressZip: c.addressZip || '',
+      entityTypeState: c.entityTypeState || '', signerTitle: c.signerTitle || '',
       website: c.website || '', heardAbout: c.heardAbout || '', notes: c.notes || ''
     };
     await sendSignCompleteNotification(profile, true);
@@ -2652,7 +2750,10 @@ export default async function handler(req, res) {
     if (!contractorId) return json(res, { ok: false, error: 'unauthorized' }, 401);
     const c = await readContractorById(contractorId);
     if (!c) return json(res, { ok: false, error: 'unauthorized' }, 401);
-    const doc = partnerAgreementDocument(c);
+    /* Dec 6, 2026 — executed copy: the filled §18 block + IEC's
+       script signature, the same PDF the sign-complete email
+       attached. */
+    const doc = partnerAgreementDocument(c, { iecSignatureImg: loadIecSignatureDataUri() || '' });
     if (!doc) return json(res, { ok: false, error: 'not_signed' }, 404);
     const pdf = blocksToPdf(doc.blocks, doc.title, { footer: doc.title });
     res.status(200);
@@ -2679,7 +2780,10 @@ export default async function handler(req, res) {
     if (!contractorId) return json(res, { ok: false, error: 'unauthorized' }, 401);
     const c = await readContractorById(contractorId);
     if (!c) return json(res, { ok: false, error: 'unauthorized' }, 401);
-    const doc = partnerCndaDocument(c);
+    /* Dec 6, 2026 — executed copy: IEC's script signature in
+       the PDF (the HTML view already passed it; the PDF did
+       not), the same PDF the sign-complete email attached. */
+    const doc = partnerCndaDocument(c, { iecSignatureImg: loadIecSignatureDataUri() || '' });
     if (!doc) return json(res, { ok: false, error: 'not_signed' }, 404);
     const pdf = blocksToPdf(doc.blocks, doc.title, { footer: doc.title });
     res.status(200);

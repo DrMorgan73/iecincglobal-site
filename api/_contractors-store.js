@@ -293,6 +293,16 @@ async function ensureTables() {
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS signing_token_hash text NOT NULL DEFAULT ''`,
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'office-invite'`,
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS contractor_type text NOT NULL DEFAULT ''`,
+    /* Signing identity (Dec 6, 2026 — partner sign-flow audit fix):
+       the CNDA's [ENTITY TYPE/STATE] placeholder and the
+       counterparty signature block's title can only fill from
+       the record. entity_type_state holds the free-text value
+       the signer enters at Step 1 (e.g. "Delaware limited
+       liability company", the same shape the client-CNDA flow
+       collects); signer_title holds the signer's title (e.g.
+       "Managing Director"). */
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS entity_type_state text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS signer_title text NOT NULL DEFAULT ''`,
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS phone text NOT NULL DEFAULT ''`,
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS address_street text NOT NULL DEFAULT ''`,
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS address_city text NOT NULL DEFAULT ''`,
@@ -415,6 +425,8 @@ function rowToContractor(r) {
     addressCity: r.address_city || '',
     addressState: r.address_state || '',
     addressZip: r.address_zip || '',
+    entityTypeState: r.entity_type_state || '',
+    signerTitle: r.signer_title || '',
     website: r.website || '',
     heardAbout: r.heard_about || '',
     notes: r.notes || '',
@@ -498,12 +510,13 @@ export async function createContractor(c) {
   await ensureTables();
   await neonQuery(
     `INSERT INTO contractors (id, email, name, company, status, nda_status, activation_token_hash,
-       source, phone, address_street, address_city, address_state, address_zip, website, heard_about, notes, contractor_type, invited_by)
-     VALUES ($1, $2, $3, $4, 'invited', 'pending', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+       source, phone, address_street, address_city, address_state, address_zip, website, heard_about, notes, contractor_type, invited_by,
+       entity_type_state, signer_title)
+     VALUES ($1, $2, $3, $4, 'invited', 'pending', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
     [c.id, c.email, c.name, c.company, c.activationTokenHash || '',
      c.source || 'office-invite', c.phone || '', c.addressStreet || '', c.addressCity || '',
      c.addressState || '', c.addressZip || '', c.website || '', c.heardAbout || '', c.notes || '',
-     c.contractorType || '', c.invitedBy || '']);
+     c.contractorType || '', c.invitedBy || '', c.entityTypeState || '', c.signerTitle || '']);
   return true;
 }
 
@@ -602,7 +615,7 @@ export async function updateContractor(id, patch) {
   await ensureTables();
   const sets = [];
   const params = [];
-  const map = { status: 'status', ndaStatus: 'nda_status', ndaSignedAt: 'nda_signed_at', ndaAcceptedName: 'nda_accepted_name', ndaAcceptedVia: 'nda_accepted_via', ndaVersion: 'nda_version', signingTokenHash: 'signing_token_hash', agreementStatus: 'agreement_status', agreementSignedAt: 'agreement_signed_at', agreementAcceptedName: 'agreement_accepted_name', agreementAcceptedVersion: 'agreement_accepted_version', agreementAcceptedVia: 'agreement_accepted_via', activationTokenHash: 'activation_token_hash', clientCode: 'client_code', inviteCode: 'invite_code', activatedAt: 'activated_at', invitationSentAt: 'invitation_sent_at', invitationFrom: 'invitation_from', payoutMethod: 'payout_method', payoutLast4: 'payout_last4', w9OnFile: 'w9_on_file', w9UploadedAt: 'w9_uploaded_at', taxFormType: 'tax_form_type', phone: 'phone', name: 'name', company: 'company', faststartWebinarAt: 'faststart_webinar_at', addressStreet: 'address_street', addressCity: 'address_city', addressState: 'address_state', addressZip: 'address_zip', website: 'website', cndaEntry1RestatementDeliveredAt: 'cnda_entry1_restatement_delivered_at', cndaEntry1RestatementEffectiveAt: 'cnda_entry1_restatement_effective_at', cndaEntry1RestatementObjected: 'cnda_entry1_restatement_objected', username: 'username', usernameNormalized: 'username_normalized', passwordHash: 'password_hash', passwordSalt: 'password_salt', credentialsSetAt: 'credentials_set_at', passwordResetTokenHash: 'password_reset_token_hash', passwordResetExpiresAt: 'password_reset_expires_at', sessionEpoch: 'session_epoch', registrationType: 'registration_type', role: 'role' };
+  const map = { status: 'status', ndaStatus: 'nda_status', ndaSignedAt: 'nda_signed_at', ndaAcceptedName: 'nda_accepted_name', ndaAcceptedVia: 'nda_accepted_via', ndaVersion: 'nda_version', signingTokenHash: 'signing_token_hash', agreementStatus: 'agreement_status', agreementSignedAt: 'agreement_signed_at', agreementAcceptedName: 'agreement_accepted_name', agreementAcceptedVersion: 'agreement_accepted_version', agreementAcceptedVia: 'agreement_accepted_via', activationTokenHash: 'activation_token_hash', clientCode: 'client_code', inviteCode: 'invite_code', activatedAt: 'activated_at', invitationSentAt: 'invitation_sent_at', invitationFrom: 'invitation_from', payoutMethod: 'payout_method', payoutLast4: 'payout_last4', w9OnFile: 'w9_on_file', w9UploadedAt: 'w9_uploaded_at', taxFormType: 'tax_form_type', phone: 'phone', name: 'name', company: 'company', faststartWebinarAt: 'faststart_webinar_at', addressStreet: 'address_street', addressCity: 'address_city', addressState: 'address_state', addressZip: 'address_zip', entityTypeState: 'entity_type_state', signerTitle: 'signer_title', website: 'website', cndaEntry1RestatementDeliveredAt: 'cnda_entry1_restatement_delivered_at', cndaEntry1RestatementEffectiveAt: 'cnda_entry1_restatement_effective_at', cndaEntry1RestatementObjected: 'cnda_entry1_restatement_objected', username: 'username', usernameNormalized: 'username_normalized', passwordHash: 'password_hash', passwordSalt: 'password_salt', credentialsSetAt: 'credentials_set_at', passwordResetTokenHash: 'password_reset_token_hash', passwordResetExpiresAt: 'password_reset_expires_at', sessionEpoch: 'session_epoch', registrationType: 'registration_type', role: 'role' };
   for (const [k, col] of Object.entries(map)) {
     if (patch[k] !== undefined) { params.push(patch[k]); sets.push(`${col} = $${params.length}`); }
   }
