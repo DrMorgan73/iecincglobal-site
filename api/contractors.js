@@ -1501,7 +1501,11 @@ export default async function handler(req, res) {
     const email = String(body.email || '').trim().toLowerCase();
     if (email && emailOk(email)) {
       const c = await readContractorByEmail(email);
-      if (c && (c.status === 'active' || c.status === 'paused') && (c.credentialsSet || c.username)) {
+      /* Dec 7, 2026 — a partner mid-onboarding ('invited') already
+         has credentials set and must be able to reset his password;
+         the active/paused-only gate silently dropped his reset. Any
+         non-revoked record with credentials set may reset. */
+      if (c && c.status !== 'revoked' && (c.credentialsSet || c.username)) {
         await issuePasswordReset(c);
       }
     }
