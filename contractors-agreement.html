@@ -118,6 +118,17 @@
 <script>
 (function () {
   var esc = function (s) { return String(s ?? '').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  // Audit dates read in America/New_York, date + time (Dec 6, 2026 fix:
+  // the receipt showed the UTC date — "Accepted on 2026-12-07" for a
+  // Dec 6, 11 PM EST signing). Never slice an ISO string for display.
+  var fmtNy = (function () {
+    var f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return function (iso) {
+      if (!iso) return '—';
+      var d = new Date(iso);
+      return isNaN(d.getTime()) ? '—' : f.format(d);
+    };
+  })();
   var token = new URLSearchParams(location.search).get('t') || '';
   var state = { data: null, read: false };
   var loading = document.getElementById('loading');
@@ -164,7 +175,7 @@
     if (d.acceptance) {
       rows = [
         ['Accepted by', d.acceptance.name],
-        ['Accepted on', String(d.acceptance.at || '').slice(0, 10)],
+        ['Accepted on', fmtNy(d.acceptance.at)],
         ['Agreement version', d.acceptance.version || d.version],
         ['Recorded as', 'Accepted in the Partner Portal']
       ];

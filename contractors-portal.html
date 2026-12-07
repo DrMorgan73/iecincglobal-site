@@ -212,6 +212,16 @@
 (function () {
   var usd = function (n) { return '$' + Number(n).toLocaleString('en-US'); };
   var esc = function (s) { return String(s ?? '').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  // Audit dates read in America/New_York, date + time (Dec 6, 2026 fix:
+  // the audit showed UTC dates). Never slice an ISO string for display.
+  var fmtNy = (function () {
+    var f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return function (iso) {
+      if (!iso) return '—';
+      var d = new Date(iso);
+      return isNaN(d.getTime()) ? '—' : f.format(d);
+    };
+  })();
   var PIPE_LABEL = {
     added: 'Added', questionnaire_sent: 'Questionnaire sent', questionnaire_answered: 'Questionnaire answered',
     assessment_done: 'Assessment done', cnda_sent: 'NDA sent', cnda_signed: 'NDA signed',
@@ -411,7 +421,7 @@
           ['Full-time employees', r.employees === null ? '—' : r.employees],
           ['Systems', r.systems || '—'],
           ['Years of records', r.yearsRecords === null ? '—' : r.yearsRecords],
-          ['Added', r.createdAt ? String(r.createdAt).slice(0, 10) : '—']
+          ['Added', fmtNy(r.createdAt)]
         ];
         document.getElementById('dProfile').innerHTML = rows.map(function (x) {
           return '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>';
@@ -451,7 +461,7 @@
             : (r.ownerGross !== null && r.ownerGross !== undefined
                 ? 'Owner gross ' + usd(r.ownerGross)
                 : 'License ' + usd(r.licenseValue)) + ' · your fee ' + usd(r.feeAmount) +
-              (r.status === 'fee_paid' ? ' · paid' + (r.feePaidAt ? ' on ' + String(r.feePaidAt).slice(0, 10) : '') : ' · due within 15 days after IEC is paid');
+              (r.status === 'fee_paid' ? ' · paid' + (r.feePaidAt ? ' on ' + fmtNy(r.feePaidAt) : '') : ' · due within 15 days after IEC is paid');
         card.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
   }

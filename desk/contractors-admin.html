@@ -145,6 +145,17 @@
 (function () {
   var usd = function (n) { return '$' + Number(n).toLocaleString('en-US'); };
   var esc = function (s) { return String(s ?? '').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  // Audit dates read in America/New_York, date + time (Dec 6, 2026 fix:
+  // the audit showed UTC dates — "2026-12-07" for a Dec 6, 11 PM EST
+  // signing). Never slice an ISO string for display.
+  var fmtNy = (function () {
+    var f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return function (iso) {
+      if (!iso) return '—';
+      var d = new Date(iso);
+      return isNaN(d.getTime()) ? '—' : f.format(d);
+    };
+  })();
   var banner = document.getElementById('banner');
   var STATUS_LABEL = { registered: 'Client added', agreement_signed: 'Agreement signed', license_closed: 'License closed', fee_paid: 'Fee paid' };
   var NEXT_STATUS = { registered: 'agreement_signed', agreement_signed: 'license_closed', license_closed: 'fee_paid' };
@@ -241,18 +252,18 @@
         '<span><b>Source:</b> ' + esc(srcLabel) + '</span>' +
         '<span><b>Contractor type:</b> ' + fv(c.contractorType) + '</span>' +
         '<span><b>Status:</b> ' + esc(c.status) + '</span>' +
-        '<span><b>Signed up:</b> ' + esc(String(c.createdAt || '').slice(0, 10) || '—') + '</span>' +
-        '<span><b>Agreement:</b> ' + esc(c.agreementStatus || 'pending') + (c.agreementSignedAt ? ' (' + esc(String(c.agreementSignedAt).slice(0, 10)) + ')' : '') + '</span>' +
+        '<span><b>Signed up:</b> ' + esc(fmtNy(c.createdAt)) + '</span>' +
+        '<span><b>Agreement:</b> ' + esc(c.agreementStatus || 'pending') + (c.agreementSignedAt ? ' (' + esc(fmtNy(c.agreementSignedAt)) + ')' : '') + '</span>' +
         (c.agreementAcceptedVia === 'portal'
-          ? '<span><b>Accepted in portal:</b> ' + esc(c.agreementAcceptedName || '') + (c.agreementSignedAt ? ' · ' + esc(String(c.agreementSignedAt).slice(0, 16).replace('T', ' ')) : '') + (c.agreementAcceptedVersion ? ' · version ' + esc(c.agreementAcceptedVersion) : '') + '</span>'
+          ? '<span><b>Accepted in portal:</b> ' + esc(c.agreementAcceptedName || '') + (c.agreementSignedAt ? ' · ' + esc(fmtNy(c.agreementSignedAt)) : '') + (c.agreementAcceptedVersion ? ' · version ' + esc(c.agreementAcceptedVersion) : '') + '</span>'
           : (c.agreementStatus === 'signed' ? '<span><b>Accepted in portal:</b> — (signed on paper, recorded by the office)</span>' : '')) +
         '<span><b>NDA:</b> ' + esc(c.ndaStatus) + '</span>' +
         (c.invitationSentAt
-          ? '<span><b>Invitation:</b> emailed ' + esc(String(c.invitationSentAt).slice(0, 16).replace('T', ' ')) + ' from ' + esc(c.invitationFrom || 'info@iecincglobal.com') + '</span>'
+          ? '<span><b>Invitation:</b> emailed ' + esc(fmtNy(c.invitationSentAt)) + ' from ' + esc(c.invitationFrom || 'info@iecincglobal.com') + '</span>'
           : '<span><b>Invitation:</b> not emailed yet</span>') +
         '<span><b>Registration:</b> ' + (c.registrationType ? esc(c.registrationType) : '— (not chosen yet)') + '</span>' +
         '<span><b>Sign-in:</b> ' + (c.credentialsSet
-          ? 'username <b>' + esc(c.username || '') + '</b> · password set' + (c.credentialsSetAt ? ' (' + esc(String(c.credentialsSetAt).slice(0, 10)) + ')' : '') + ' <button class="mini" data-pwreset="' + esc(c.id) + '">Email password-reset link</button>'
+          ? 'username <b>' + esc(c.username || '') + '</b> · password set' + (c.credentialsSetAt ? ' (' + esc(fmtNy(c.credentialsSetAt)) + ')' : '') + ' <button class="mini" data-pwreset="' + esc(c.id) + '">Email password-reset link</button>'
           : 'no username/password yet — first access runs through the activation link') + '</span>' +
         '<span><b>Phone:</b> ' + fv(c.phone) + '</span>' +
         '<span><b>Address:</b> ' + fv(addr) + '</span>' +
@@ -261,7 +272,7 @@
         '<span><b>Notes:</b> ' + fv(c.notes) + '</span>' +
         '<span><b>Payout:</b> ' + (c.payoutMethod ? esc(c.payoutMethod) + ' ····' + esc(c.payoutLast4 || '') : 'not set') + '</span>' +
         (c.w9OnFile
-          ? '<span><b>Tax form:</b> on file — ' + esc(c.taxFormType || 'W-9') + (c.w9UploadedAt ? ' · uploaded ' + esc(String(c.w9UploadedAt).slice(0, 10)) : '') + ' <button class="mini" data-taxform="' + esc(c.id) + '">Download tax form</button></span>'
+          ? '<span><b>Tax form:</b> on file — ' + esc(c.taxFormType || 'W-9') + (c.w9UploadedAt ? ' · uploaded ' + esc(fmtNy(c.w9UploadedAt)) : '') + ' <button class="mini" data-taxform="' + esc(c.id) + '">Download tax form</button></span>'
           : '<span><b>Tax form:</b> not on file</span>') +
         '</div></td></tr>';
       return mainRow + detailRow;
@@ -304,7 +315,7 @@
       var profile = [r.locations != null ? r.locations + ' loc' : null, r.employees != null ? r.employees + ' FTE' : null, r.yearsRecords != null ? r.yearsRecords + ' yrs records' : null].filter(Boolean).join(' · ');
       var srcLine = r.source === 'link' ? 'Registered via partner link' : 'Entered by partner';
       var cndaLine = r.cnda
-        ? '<br>CNDA: <b>' + (r.cnda.status === 'signed' ? 'signed ' + esc(String(r.cnda.signedAt || '').slice(0, 10)) : 'issued — awaiting the owner\u2019s countersignature') + '</b>'
+        ? '<br>CNDA: <b>' + (r.cnda.status === 'signed' ? 'signed ' + esc(fmtNy(r.cnda.signedAt)) : 'issued — awaiting the owner\u2019s countersignature') + '</b>'
         : (r.source === 'link' ? '<br>CNDA: <b>not issued</b>' : '');
       return '<tr><td class="who"><b>' + esc(r.businessName) + '</b><span>' + esc(r.ownerName) + ' · ' + esc(r.ownerEmail) + '<br>' + esc(srcLine) +
         ([r.businessCity, r.businessState].filter(Boolean).length ? ' · ' + esc([r.businessCity, r.businessState].filter(Boolean).join(', ')) : '') +
@@ -327,12 +338,12 @@
       var p = byId[h.contractorId];
       return '<tr><td class="who"><b>' + esc(h.businessName) + '</b><span>' + esc(h.industry || '') +
         ([h.businessCity, h.businessState].filter(Boolean).length ? ' · ' + esc([h.businessCity, h.businessState].filter(Boolean).join(', ')) : '') +
-        (h.cnda ? '<br><span class="chip ' + (h.cnda.status === 'signed' ? 'signed' : 'pending') + '">CNDA ' + esc(h.cnda.status) + (h.cnda.signedAt ? ' ' + esc(String(h.cnda.signedAt).slice(0, 10)) : '') + '</span>' : '') + '</span></td>' +
+        (h.cnda ? '<br><span class="chip ' + (h.cnda.status === 'signed' ? 'signed' : 'pending') + '">CNDA ' + esc(h.cnda.status) + (h.cnda.signedAt ? ' ' + esc(fmtNy(h.cnda.signedAt)) : '') + '</span>' : '') + '</span></td>' +
         '<td>' + esc(h.ownerName) + ' · ' + esc(h.ownerEmail) + '</td>' +
         '<td>' + esc(p ? p.email : h.contractorId) + '<br><span style="font-size:12px;color:var(--dim)">code ' + esc(h.clientCode || '') + '</span></td>' +
         '<td><span class="chip">' + esc(h.reason || '') + '</span></td>' +
         '<td>' + esc(h.questionnaireSubmissionId || '—') + '</td>' +
-        '<td>' + esc(String(h.createdAt || '').slice(0, 10) || '—') + '</td>' +
+        '<td>' + esc(fmtNy(h.createdAt)) + '</td>' +
         '<td><button class="mini" data-hold-credit="' + esc(h.id) + '">Credit to partner</button> ' +
         '<button class="mini danger" data-hold-dismiss="' + esc(h.id) + '">Dismiss</button>' +
         (h.cnda && h.cnda.status === 'signed' ? ' <button class="mini" data-cnda-view-hold="' + esc(h.id) + '">View executed CNDA</button>' : '') + '<br>' +
@@ -428,8 +439,8 @@
     } else if (t.hasAttribute('data-email-invite')) {
       post('send-invitation', { contractorId: t.getAttribute('data-email-invite') }).then(function (out) {
         if (out.body && out.body.ok) {
-          done('Invitation emailed from <b>info@iecincglobal.com</b> · ' + esc(String(out.body.invitationSentAt || '').slice(0, 16).replace('T', ' ')) +
-            ' UTC to ' + esc(out.body.email || '') + '. Fallback link: <b>' + esc(out.body.activationUrl) + '</b>');
+          done('Invitation emailed from <b>info@iecincglobal.com</b> · ' + esc(fmtNy(out.body.invitationSentAt)) +
+            ' to ' + esc(out.body.email || '') + '. Fallback link: <b>' + esc(out.body.activationUrl) + '</b>');
         } else done('Invitation email failed: ' + esc((out.body && out.body.error) || 'error'), true);
       }).catch(function () { done('Invitation email failed.', true); });
     } else if (t.hasAttribute('data-pwreset')) {
@@ -551,8 +562,8 @@
         }
         post('send-invitation', { contractorId: rec.id }).then(function (invOut) {
           if (invOut.body && invOut.body.ok) {
-            el.innerHTML = 'Partner registered — <b>' + esc(name) + '</b> (' + esc(email) + '). Invitation emailed from <b>info@iecincglobal.com</b> · ' + esc(String(invOut.body.invitationSentAt || '').slice(0, 16).replace('T', ' ')) +
-              ' UTC to ' + esc(invOut.body.email || email) + '. Fallback link: <b>' + esc(invOut.body.activationUrl) + '</b>';
+            el.innerHTML = 'Partner registered — <b>' + esc(name) + '</b> (' + esc(email) + '). Invitation emailed from <b>info@iecincglobal.com</b> · ' + esc(fmtNy(invOut.body.invitationSentAt)) +
+              ' to ' + esc(invOut.body.email || email) + '. Fallback link: <b>' + esc(invOut.body.activationUrl) + '</b>';
             ev.target.reset();
           } else {
             el.innerHTML = 'Partner registered, but the invitation email failed: ' + esc((invOut.body && invOut.body.error) || 'error') + ' — use Email invitation on the row to retry.';
