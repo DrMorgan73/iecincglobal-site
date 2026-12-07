@@ -174,9 +174,9 @@ const PROFILE = (name, email, company) => ({
   signerTitle: 'Test Managing Director'
 });
 /* The house date format — the instruments' own formatter
-   (short month, UTC), so the expected date is exactly what
-   the code renders. */
-const TODAY = docsMod._internals.fmtDateUtc(new Date().toISOString());
+   (short month, America/New_York), so the expected date is
+   exactly what the code renders. */
+const TODAY = docsMod._internals.fmtDateNy(new Date().toISOString());
 const PLACEHOLDERS = ['[EFFECTIVE DATE]', '[ENTITY TYPE/STATE]', '[ADDRESS]', '[COUNTERPARTY NAME]', '[STATE]', '[PURPOSE]'];
 /* The minimal PDF writer emits text word-by-word (one Tj per
    word, the spaces between words as their own Tj strings), so
@@ -505,13 +505,25 @@ console.log('documents');
 console.log('resume + duplicate + attribution');
 {
   const first = await call('POST', 'sign-start', { cookie: null, body: PROFILE('Rita Resume', 'rita@example.test', 'Resume Co') });
-  const second = await call('POST', 'sign-start', { cookie: null, body: { ...PROFILE('Rita Changed', 'rita@example.test', 'Changed Co'), phone: '617-555-0199' } });
-  check('second sign-start resumes the same record',
+  /* Dec 6, 2026 — live re-audit fix: the same signer resuming
+     with a corrected company name refreshes the record — the
+     first attempt's "Resume Co" must NOT survive over the
+     second attempt's "Resume Co LLC" (the live bug: the CNDA
+     rendered the bare name because the resume kept the
+     identity of record). */
+  const second = await call('POST', 'sign-start', { cookie: null, body: { ...PROFILE('Rita Resume', 'rita@example.test', 'Resume Co LLC'), phone: '617-555-0199' } });
+  check('second sign-start resumes the same record and refreshes the corrected company name (suffix included)',
     second.statusCode === 200 && second.payload.resumed === true
-    && second.payload.contractor.name === 'Rita Resume' && second.payload.contractor.company === 'Resume Co', second.payload);
+    && second.payload.contractor.name === 'Rita Resume' && second.payload.contractor.company === 'Resume Co LLC', second.payload);
   const ritaRow = await storeMod.readContractorByEmail('rita@example.test');
-  check('resume refreshes contact fields but NOT the identity of record',
-    ritaRow.name === 'Rita Resume' && ritaRow.company === 'Resume Co' && ritaRow.phone === '617-555-0199', ritaRow);
+  check('resume refreshes the company (same signer correcting his legal name) + contact fields',
+    ritaRow.name === 'Rita Resume' && ritaRow.company === 'Resume Co LLC' && ritaRow.phone === '617-555-0199', ritaRow);
+  const ritaCnda = await call('GET', 'sign-cnda', { cookie: null, query: `token=${encodeURIComponent(second.payload.token)}` });
+  check('resumed CNDA renders the corrected full legal name',
+    ritaCnda.statusCode === 200 && (ritaCnda.payload.sections || []).some(s => s.text.includes('Resume Co LLC')), ritaCnda.payload && ritaCnda.payload.sections && ritaCnda.payload.sections[0].text.slice(0, 200));
+  const conflict = await call('POST', 'sign-start', { cookie: null, body: PROFILE('Rita Changed', 'rita@example.test', 'Changed Co') });
+  check('a different name on the same email -> 409 identity_conflict (office sorts it out)',
+    conflict.statusCode === 409 && conflict.payload.error === 'identity_conflict', conflict.payload);
   const oldDead = await call('GET', 'sign-cnda', { cookie: null, query: `token=${encodeURIComponent(first.payload.token)}` });
   check('the superseded signing token is dead (401)', oldDead.statusCode === 401, oldDead.payload);
   const newAlive = await call('GET', 'sign-cnda', { cookie: null, query: `token=${encodeURIComponent(second.payload.token)}` });
@@ -580,6 +592,71 @@ console.log('invitation door (accept-nda)');
   check('both signed in-portal -> the invitation link activates',
     open.statusCode === 302 && String(open.headers['Set-Cookie'] || '').startsWith('contractor_session='), open.headers);
   check('invited partner is active', (await storeMod.readContractorById(nadiaId)).status === 'active');
+}
+
+/* ================= signer dates are America/New_York ================= */
+console.log('signer dates (America/New_York)');
+{
+  const f = docsMod._internals;
+  /* Dec 6, 2026 — live re-audit fix: 9:17 PM EST is Dec 7 in
+     UTC, and the UTC rendering put Dec 7 on the instrument. */
+  check('fmtDateNy: 2026-12-07T02:17:00Z is Dec 6 in New York',
+    f.fmtDateNy('2026-12-07T02:17:00.000Z') === 'Dec 6, 2026', f.fmtDateNy('2026-12-07T02:17:00.000Z'));
+  check('fmtNy: same instant renders 2026-12-06 21:17:00 America/New_York',
+    f.fmtNy('2026-12-07T02:17:00.000Z') === '2026-12-06 21:17:00 America/New_York', f.fmtNy('2026-12-07T02:17:00.000Z'));
+  check('isoDateNy: same instant tags 2026-12-06 (PDF filenames)',
+    f.isoDateNy('2026-12-07T02:17:00.000Z') === '2026-12-06', f.isoDateNy('2026-12-07T02:17:00.000Z'));
+  check('fmtDateNy: a midday UTC instant stays the same date',
+    f.fmtDateNy('2026-12-06T17:00:00.000Z') === 'Dec 6, 2026', f.fmtDateNy('2026-12-06T17:00:00.000Z'));
+  check('fmtDateNy: invalid input stays blank (no invented date)',
+    f.fmtDateNy('') === '' && f.fmtNy('garbage') === '' && f.isoDateNy(null) === '');
+}
+
+/* ================= Resend key fallback ================= */
+console.log('resend key fallback');
+{
+  /* Dec 6, 2026 — live re-audit fix: the sign-complete email
+     failed deterministically while the Resend account is
+     healthy; the mail path read ONLY DEMO_ADMIN_RESEND_API_KEY.
+     With that name absent, the standard RESEND_API_KEY must
+     still send. */
+  const start = await call('POST', 'sign-start', { cookie: null, body: PROFILE('Faye Fallback', 'faye@example.test', 'Fallback Co LLC') });
+  const tok = start.payload.token;
+  await call('POST', 'sign-cnda', { cookie: null, body: { token: tok, typedName: 'Faye Fallback', accept: true } });
+  await call('POST', 'sign-agreement', { cookie: null, body: { token: tok, typedName: 'Faye Fallback', accept: true } });
+  delete process.env.DEMO_ADMIN_RESEND_API_KEY;
+  process.env.RESEND_API_KEY = 'test-resend-key-fallback';
+  const before = EMAILS.length;
+  const r = await call('POST', 'sign-complete', { cookie: null, body: { token: tok } });
+  check('sign-complete still emails with only RESEND_API_KEY set (fallback)',
+    r.statusCode === 200 && r.payload.emailed === true && EMAILS.length === before + 2, r.payload);
+  check('fallback send carried the executed PDFs',
+    (EMAILS.find(e => (e.to || []).includes('faye@example.test'))?.attachments || []).length === 2);
+  delete process.env.RESEND_API_KEY;
+  process.env.DEMO_ADMIN_RESEND_API_KEY = 'test-resend-key';
+  const r2 = await call('POST', 'sign-start', { cookie: null, body: PROFILE('Gail Guard', 'gail@example.test', 'Guard Co') });
+  check('key restored for the rest of the suite', r2.statusCode === 200 && !!r2.payload.token, r2.payload);
+}
+
+/* ================= admin delete (test-record cleanup) ================= */
+console.log('admin delete contractor');
+{
+  const start = await call('POST', 'sign-start', { cookie: null, body: PROFILE('Dana Delete', 'dana@example.test', 'Delete Me LLC') });
+  const danaId = (await storeMod.readContractorByEmail('dana@example.test')).id;
+  const noAuth = await call('POST', 'admin-delete-contractor', { cookie: null, body: { contractorId: danaId, confirm: true } });
+  check('delete without a Desk session -> 401', noAuth.statusCode === 401, noAuth.payload);
+  const noConfirm = await call('POST', 'admin-delete-contractor', { cookie: deskCookie(), body: { contractorId: danaId } });
+  check('delete without confirm:true -> 400 confirm_required', noConfirm.statusCode === 400 && noConfirm.payload.error === 'confirm_required', noConfirm.payload);
+  const gone = await call('POST', 'admin-delete-contractor', { cookie: deskCookie(), body: { contractorId: danaId, confirm: true } });
+  check('Desk deletes the never-activated invited record',
+    gone.statusCode === 200 && gone.payload.deleted && gone.payload.deleted.email === 'dana@example.test'
+    && gone.payload.deleted.company === 'Delete Me LLC', gone.payload);
+  check('record is gone afterwards', !(await storeMod.readContractorByEmail('dana@example.test')));
+  const again = await call('POST', 'admin-delete-contractor', { cookie: deskCookie(), body: { contractorId: danaId, confirm: true } });
+  check('deleting again -> 404 not_found', again.statusCode === 404, again.payload);
+  const active = await call('POST', 'admin-delete-contractor', { cookie: deskCookie(), body: { contractorId: saraId, confirm: true } });
+  check('an active partner is refused (409)', active.statusCode === 409 && active.payload.error === 'refused', active.payload);
+  check('the refused active record is untouched', !!(await storeMod.readContractorById(saraId)));
 }
 
 console.log(failures === 0 ? '\npartner-sign-link.test.mjs: ALL GREEN' : `\npartner-sign-link.test.mjs: ${failures} FAILURES`);
