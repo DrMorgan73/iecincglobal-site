@@ -82,7 +82,7 @@
 
     <div class="card" style="margin-bottom:16px">
       <h3>Register partner</h3>
-      <p class="hint">Register a new partner here — enter their name, company, and email. The partner is created as invited; use “Email invitation” on the partner’s row below to send the activation link.</p>
+      <p class="hint">Register a new partner here — enter their name, company, and email. One step: the partner is registered and the invitation is emailed from info@iecincglobal.com in the same click.</p>
       <form id="registerForm">
         <div class="row2">
           <label>Partner name<input id="regName" type="text" required maxlength="120"></label>
@@ -91,7 +91,7 @@
         <div class="row2" style="margin-top:12px">
           <label>Email<input id="regEmail" type="email" required maxlength="120"></label>
         </div>
-        <div style="margin-top:14px"><button class="btn" type="submit">Register partner</button></div>
+        <div style="margin-top:14px"><button class="btn" type="submit">Register partner &amp; send invitation</button></div>
       </form>
     </div>
 
@@ -519,18 +519,66 @@
     var company = document.getElementById('regCompany').value.trim();
     var email = document.getElementById('regEmail').value.trim();
     var el = document.getElementById('inviteResult');
+    var btn = ev.target.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = true;
+    var doneBtn = function () { if (btn) btn.disabled = false; };
+    /* One step: register the partner, then email the invitation in the
+       same click. The register response carries no id, so the new record
+       is found in the partners list by email (lowercased). An email that
+       was already registered still gets the invitation the same way. */
     post('register', { name: name, company: company, email: email }).then(function (out) {
-      if (out.body && out.body.ok) {
-        if (out.body.existing) {
-          el.innerHTML = 'Already registered — <b>' + esc(name) + '</b> (' + esc(email) + '). Use Email invitation on the partner’s row to send the activation link.';
-        } else {
-          el.innerHTML = 'Partner registered — <b>' + esc(name) + '</b> (' + esc(email) + '). Use Email invitation on the partner’s row to send the activation link.';
-        }
-        ev.target.reset();
-      } else {
+      if (!out.body || !out.body.ok) {
         el.innerHTML = 'Partner registration failed: ' + esc((out.body && out.body.error) || 'error');
         banner.className = 'banner err';
+        doneBtn();
+        load();
+        return;
       }
+      var emailLower = email.toLowerCase();
+      api('/api/contractors?action=admin-list').then(function (listOut) {
+        var rec = null;
+        var ctrs = (listOut.body && listOut.body.contractors) || [];
+        for (var i = 0; i < ctrs.length; i++) {
+          if (String(ctrs[i].email || '').toLowerCase() === emailLower) { rec = ctrs[i]; break; }
+        }
+        if (!rec) {
+          el.innerHTML = 'Partner registered, but the invitation could not be sent: the new record was not found — use Email invitation on the row to retry.';
+          banner.className = 'banner err';
+          ev.target.reset();
+          doneBtn();
+          load();
+          return;
+        }
+        post('send-invitation', { contractorId: rec.id }).then(function (invOut) {
+          if (invOut.body && invOut.body.ok) {
+            el.innerHTML = 'Partner registered — <b>' + esc(name) + '</b> (' + esc(email) + '). Invitation emailed from <b>info@iecincglobal.com</b> · ' + esc(String(invOut.body.invitationSentAt || '').slice(0, 16).replace('T', ' ')) +
+              ' UTC to ' + esc(invOut.body.email || email) + '. Fallback link: <b>' + esc(invOut.body.activationUrl) + '</b>';
+            ev.target.reset();
+          } else {
+            el.innerHTML = 'Partner registered, but the invitation email failed: ' + esc((invOut.body && invOut.body.error) || 'error') + ' — use Email invitation on the row to retry.';
+            banner.className = 'banner err';
+            ev.target.reset();
+          }
+          doneBtn();
+          load();
+        }).catch(function () {
+          el.innerHTML = 'Partner registered, but the invitation email failed: error — use Email invitation on the row to retry.';
+          banner.className = 'banner err';
+          ev.target.reset();
+          doneBtn();
+          load();
+        });
+      }).catch(function () {
+        el.innerHTML = 'Partner registered, but the invitation could not be sent: the partners list did not load — use Email invitation on the row to retry.';
+        banner.className = 'banner err';
+        ev.target.reset();
+        doneBtn();
+        load();
+      });
+    }).catch(function () {
+      el.innerHTML = 'Partner registration failed: error';
+      banner.className = 'banner err';
+      doneBtn();
       load();
     });
   });
