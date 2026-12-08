@@ -79,6 +79,15 @@
       ds_website: 'Website', ds_next_steps: 'Next steps', ds_industry: 'Industry', ds_location: 'Location', ds_staff: 'Staff', ds_years: 'Years in business', ds_systems: 'Systems',
       ds_dcsa_status: 'DCSA status', ds_manifest_status: 'Manifest status', ds_recordings: 'Recordings', ds_activity: 'Activity timeline',
       ds_in_external: 'Mirrored', ds_awaiting_review: 'Awaiting review',
+      fc_title: 'Forecast', fc_pipeline: 'Projected pipeline value', fc_fees: 'Projected fees',
+      fc_by_partner: 'Forecast by partner', fc_by_stage: 'Pipeline by stage',
+      fc_note: 'Projected — an office estimate from the expected value on each referral. Not earned fees.',
+      fc_with_value: 'with expected value', fc_no_value: 'No expected value yet', fc_referrals: 'Referrals',
+      fc_expected: 'Expected value ($)', fc_projected_fee: 'Projected fee',
+      fc_save_expected: 'Save expected value', fc_clear_expected: 'Clear',
+      fc_show_all: 'Show all', fc_filtered: 'Filtered',
+      fc_partner_referrals: "This partner's referrals", fc_no_partner_referrals: 'No referrals for this partner yet.',
+      fc_forecast: 'Forecast',
       ds_change_title: 'Requested corrections', ds_change_none: 'No corrections requested.', ds_change_field: 'Field', ds_change_value: 'New value', ds_change_requested: 'Requested', ds_change_apply: 'Apply', ds_change_reject: 'Reject',
       ds_field_website: 'Website', ds_field_businessCity: 'City', ds_field_businessState: 'State', ds_field_locations: 'Locations', ds_field_employees: 'Employees', ds_field_systems: 'Systems', ds_field_yearsRecords: 'Years of records',
       welcome: 'Welcome', status: 'Status',
@@ -336,6 +345,15 @@
       ds_website: 'Sitio web', ds_next_steps: 'Próximos pasos', ds_industry: 'Industria', ds_location: 'Ubicación', ds_staff: 'Personal', ds_years: 'Años en el negocio', ds_systems: 'Sistemas',
       ds_dcsa_status: 'Estado del DCSA', ds_manifest_status: 'Estado del manifiesto', ds_recordings: 'Grabaciones', ds_activity: 'Historial de actividad',
       ds_in_external: 'Reflejado', ds_awaiting_review: 'En espera de revisión',
+      fc_title: 'Pronóstico', fc_pipeline: 'Valor proyectado de la cartera', fc_fees: 'Comisiones proyectadas',
+      fc_by_partner: 'Pronóstico por socio', fc_by_stage: 'Cartera por etapa',
+      fc_note: 'Proyectado — estimado de la oficina según el valor esperado de cada referido. No son comisiones generadas.',
+      fc_with_value: 'con valor esperado', fc_no_value: 'Sin valor esperado aún', fc_referrals: 'Referidos',
+      fc_expected: 'Valor esperado ($)', fc_projected_fee: 'Comisión proyectada',
+      fc_save_expected: 'Guardar valor esperado', fc_clear_expected: 'Borrar',
+      fc_show_all: 'Mostrar todo', fc_filtered: 'Filtrado',
+      fc_partner_referrals: 'Referidos de este socio', fc_no_partner_referrals: 'Aún no hay referidos para este socio.',
+      fc_forecast: 'Pronóstico',
       ds_change_title: 'Correcciones solicitadas', ds_change_none: 'No hay correcciones solicitadas.', ds_change_field: 'Campo', ds_change_value: 'Nuevo valor', ds_change_requested: 'Solicitado', ds_change_apply: 'Aplicar', ds_change_reject: 'Rechazar',
       ds_field_website: 'Sitio web', ds_field_businessCity: 'Ciudad', ds_field_businessState: 'Estado', ds_field_locations: 'Ubicaciones', ds_field_employees: 'Empleados', ds_field_systems: 'Sistemas', ds_field_yearsRecords: 'Años de registros',
       welcome: 'Bienvenido', status: 'Estado',
@@ -783,6 +801,48 @@
       changeRequests: Array.isArray(m.changeRequests) ? m.changeRequests : [] };
   }
   function isBpcReferral(r) { return /boston pain/i.test(String((r && r.businessName) || '')); }
+  /* Forecast math, client side (Dec 8, 2026 Overview redesign):
+     mirrors the server's overviewForecast — the server payload
+     carries the computed forecast and wins when present; this
+     fallback keeps the Overview rendering from an older cached
+     payload. Same adopted schedule as api/_contractors-fees.js
+     (3% of the first $250,000 + 1% above, no cap). A blank
+     expected gross contributes nothing, never invented. */
+  function fcFee(gross) {
+    var v = Number(gross);
+    if (!Number.isFinite(v) || v <= 0) return 0;
+    var first = Math.min(v, 250000);
+    return Math.floor(first * 0.03) + Math.floor((v - first) * 0.01);
+  }
+  function fcGross(r) {
+    var v = Number(r && r.expectedGross);
+    return Number.isFinite(v) && v > 0 ? v : null;
+  }
+  function forecastOf(partners, referrals) {
+    var revoked = {};
+    (partners || []).forEach(function (p) { if (p.status === 'revoked') revoked[p.id] = true; });
+    var live = (referrals || []).filter(function (r) { return !revoked[r.contractorId] && !isBpcReferral(r); });
+    var out = { pipelineValue: 0, projectedFees: 0, referralCount: live.length, withValue: 0, byPartner: [], byStage: [] };
+    var bpMap = {};
+    (partners || []).forEach(function (p) {
+      if (p.status === 'revoked') return;
+      bpMap[p.id] = { contractorId: p.id, name: p.name || '', company: p.company || '', referralCount: 0, withValue: 0, pipelineValue: 0, projectedFees: 0 };
+    });
+    var bsMap = {};
+    live.forEach(function (r) {
+      var g = fcGross(r); var fee = g === null ? 0 : fcFee(g);
+      if (g !== null) { out.pipelineValue += g; out.projectedFees += fee; out.withValue++; }
+      var bp = bpMap[r.contractorId];
+      if (bp) { bp.referralCount++; if (g !== null) { bp.withValue++; bp.pipelineValue += g; bp.projectedFees += fee; } }
+      var st = r.pipelineStatus || 'added';
+      var bs = bsMap[st] || (bsMap[st] = { stage: st, referralCount: 0, withValue: 0, pipelineValue: 0, projectedFees: 0 });
+      bs.referralCount++;
+      if (g !== null) { bs.withValue++; bs.pipelineValue += g; bs.projectedFees += fee; }
+    });
+    out.byPartner = Object.values(bpMap);
+    out.byStage = Object.values(bsMap);
+    return out;
+  }
   function dsStageFor(r) {
     /* A stage recorded from the external system itself wins;
        otherwise the IEC pipeline stage is shown beside its
@@ -1099,8 +1159,8 @@
     var inDsCount = mirrorLive.filter(function (r) { return dsMirrorOf(r).state === 'pushed'; }).length;
     var awaitingCount = mirrorLive.filter(function (r) { return dsMirrorOf(r).state === 'awaiting_review'; }).length;
 
-    function abtn(act, id, label, cls) {
-      return '<button class="pp-btn pp-btn-small ' + (cls || '') + '" data-act="' + act + '"' + (id ? ' data-id="' + esc(id) + '"' : '') + '>' + esc(label) + '</button>';
+    function abtn(act, id, label, cls, extra) {
+      return '<button class="pp-btn pp-btn-small ' + (cls || '') + '" data-act="' + act + '"' + (id ? ' data-id="' + esc(id) + '"' : '') + (extra ? ' ' + extra : '') + '>' + esc(label) + '</button>';
     }
     function signinState(p) {
       return p.username
@@ -1144,8 +1204,8 @@
       if (!bpc) {
         if (m.state === 'awaiting_review' || m.state === 'failed') acts += abtn('ds-review', r.id, t('ds_review')) + ' ';
         if (m.state === 'reviewed') {
-          acts += '<input class="pp-input" id="pp-ds-ref" placeholder="' + esc(t('ds_push_ref')) + '"> ' + abtn('ds-push', r.id, t('ds_push')) + ' ';
-          acts += '<input class="pp-input" id="pp-ds-fail-reason" placeholder="' + esc(t('ds_fail_reason')) + '"> ' + abtn('ds-fail', r.id, t('ds_fail'), 'pp-btn-ghost');
+          acts += '<input class="pp-input" id="pp-ds-ref" placeholder="' + esc(t('ds_push_ref')) + '"> ' + abtn('ds-push', r.id, t('ds_push'), '', 'data-ref-input="pp-ds-ref" data-fail-input="pp-ds-fail-reason"') + ' ';
+          acts += '<input class="pp-input" id="pp-ds-fail-reason" placeholder="' + esc(t('ds_fail_reason')) + '"> ' + abtn('ds-fail', r.id, t('ds_fail'), 'pp-btn-ghost', 'data-ref-input="pp-ds-ref" data-fail-input="pp-ds-fail-reason"');
         }
       }
       var reqHtml = '<h3 class="pp-h3">' + esc(t('ds_change_title')) + '</h3>';
@@ -1166,15 +1226,42 @@
 
     var body = '';
     if (tab === 'overview') {
-      body = '<div class="pp-stats">' +
-        statCard(t('admin_partners'), String(partners.length)) +
-        statCard(t('admin_active'), String(activeCount)) +
-        statCard(t('admin_referrals'), String(typeof data.overviewReferralCount === 'number' ? data.overviewReferralCount : referrals.length)) +
-        statCard(t('admin_fees_earned'), fmtMoney(feesEarned)) +
-        statCard(t('admin_fees_paid'), fmtMoney(feesPaid)) +
-        statCard(t('admin_pending_review'), String(partners.filter(function (pp) { return pp.channelReview === 'pending'; }).length)) +
-        statCard(t('ds_in_external'), String(inDsCount)) +
-        statCard(t('ds_awaiting_review'), String(awaitingCount)) + '</div>' +
+      /* Forecast first (Dec 8, 2026 Overview redesign): the
+         primary view is the projection — whole program and per
+         partner — computed server-side (data.overviewForecast)
+         with the client fallback above. The counts strip below
+         stays as the real-numbers view; every card is clickable
+         and navigates to its matching filtered list. */
+      var fc = data.overviewForecast || forecastOf(partners, referrals);
+      var fcPartnerRows = (fc.byPartner || []).map(function (bp) {
+        return '<tr><td>' + esc(bp.name) + (bp.company ? '<br><span class="pp-muted">' + esc(bp.company) + '</span>' : '') + '</td>' +
+          '<td>' + String(bp.referralCount) + '</td><td>' + fmtMoney(bp.pipelineValue) + '</td><td>' + fmtMoney(bp.projectedFees) + '</td>' +
+          '<td>' + abtn('p-view', bp.contractorId, t('admin_view')) + '</td></tr>';
+      }).join('');
+      var fcStageRows = (fc.byStage || []).map(function (bs) {
+        return '<tr><td>' + esc(bs.stage) + '</td><td>' + String(bs.referralCount) + '</td><td>' + fmtMoney(bs.pipelineValue) + '</td><td>' + fmtMoney(bs.projectedFees) + '</td></tr>';
+      }).join('');
+      body = '<div class="pp-card"><h2 class="pp-h2">' + esc(t('fc_title')) + '</h2>' +
+        '<p class="pp-sub">' + esc(t('fc_note')) + '</p>' +
+        '<div class="pp-stats">' +
+        statCard(t('fc_pipeline'), fmtMoney(fc.pipelineValue)) +
+        statCard(t('fc_fees'), fmtMoney(fc.projectedFees)) +
+        statCard(t('fc_referrals'), String(fc.referralCount), String(fc.withValue) + ' ' + t('fc_with_value')) +
+        '</div>' +
+        '<h3 class="pp-h3">' + esc(t('fc_by_partner')) + '</h3>' +
+        (fcPartnerRows ? '<table class="pp-table"><thead><tr><th>' + esc(t('admin_col_partner')) + '</th><th>' + esc(t('fc_referrals')) + '</th><th>' + esc(t('fc_pipeline')) + '</th><th>' + esc(t('fc_fees')) + '</th><th></th></tr></thead><tbody>' + fcPartnerRows + '</tbody></table>' : '<p class="pp-sub">' + esc(t('admin_no_partners')) + '</p>') +
+        '<h3 class="pp-h3">' + esc(t('fc_by_stage')) + '</h3>' +
+        (fcStageRows ? '<table class="pp-table"><thead><tr><th>' + esc(t('admin_col_stage')) + '</th><th>' + esc(t('fc_referrals')) + '</th><th>' + esc(t('fc_pipeline')) + '</th><th>' + esc(t('fc_fees')) + '</th></tr></thead><tbody>' + fcStageRows + '</tbody></table>' : '<p class="pp-sub">' + esc(t('admin_no_referrals')) + '</p>') +
+        '</div>' +
+        '<div class="pp-stats">' +
+        statCard(t('admin_partners'), String(partners.length), null, 'stat', 'partners') +
+        statCard(t('admin_active'), String(activeCount), null, 'stat', 'partners-active') +
+        statCard(t('admin_referrals'), String(typeof data.overviewReferralCount === 'number' ? data.overviewReferralCount : referrals.length), null, 'stat', 'referrals') +
+        statCard(t('admin_fees_earned'), fmtMoney(feesEarned), null, 'stat', 'fees') +
+        statCard(t('admin_fees_paid'), fmtMoney(feesPaid), null, 'stat', 'fees') +
+        statCard(t('admin_pending_review'), String(partners.filter(function (pp) { return pp.channelReview === 'pending'; }).length), null, 'stat', 'partners-pending') +
+        statCard(t('ds_in_external'), String(inDsCount), null, 'stat', 'referrals-pushed') +
+        statCard(t('ds_awaiting_review'), String(awaitingCount), null, 'stat', 'referrals-awaiting') + '</div>' +
         '<div class="pp-card"><h2 class="pp-h2">' + esc(t('admin_recent')) + '</h2>' +
         (referrals.length ? '<table class="pp-table"><tbody>' + referrals.slice(0, 8).map(function (r) {
           var p = byPartner[r.contractorId] || {};
@@ -1234,6 +1321,45 @@
         var channelCard = '<div class="pp-card"><h2 class="pp-h2">' + esc(t('admin_ds_title')) + '</h2>' +
           '<table class="pp-table"><tbody>' + channelRows + '</tbody></table>' +
           (channelActs ? '<div class="pp-actions">' + channelActs + '</div>' : '') + '</div>';
+        /* This partner's referrals (Dec 8, 2026 — DrMorgan's
+           order: click a partner, see ALL his referrals, and
+           transfer any of them from here). Reads the referrals
+           table, scoped to this partner only (contractorId ===
+           this record). Each row carries the same review-then-
+           push transfer action as the referral detail's External
+           match card — review first, then push, never automatic;
+           Boston Pain Center never appears as a transferable
+           referral. The per-row push/fail inputs carry unique ids
+           so the dispatch reads the row's own input. */
+        var pRefs = referrals.filter(function (r) { return r.contractorId === p.id; });
+        var pFcRow = ((data.overviewForecast || {}).byPartner || []).filter(function (bp) { return bp.contractorId === p.id; })[0];
+        var pFc = pFcRow || (function () {
+          var one = forecastOf([p], pRefs);
+          return one.byPartner[0] || { referralCount: pRefs.length, pipelineValue: 0, projectedFees: 0 };
+        })();
+        var pRefRows = pRefs.map(function (r) {
+          var m = dsMirrorOf(r);
+          var bpc = isBpcReferral(r);
+          var g = fcGross(r);
+          var acts2 = abtn('r-view', r.id, t('admin_view'));
+          if (!bpc) {
+            if (m.state === 'awaiting_review' || m.state === 'failed') {
+              acts2 += ' ' + abtn('ds-review', r.id, t('ds_review'));
+            } else if (m.state === 'reviewed') {
+              acts2 += ' <input class="pp-input" id="pp-ds-ref-' + esc(r.id) + '" placeholder="' + esc(t('ds_push_ref')) + '">' +
+                abtn('ds-push', r.id, t('ds_push'), '', 'data-ref-input="pp-ds-ref-' + esc(r.id) + '" data-fail-input="pp-ds-fail-' + esc(r.id) + '"') +
+                ' <input class="pp-input" id="pp-ds-fail-' + esc(r.id) + '" placeholder="' + esc(t('ds_fail_reason')) + '">' +
+                abtn('ds-fail', r.id, t('ds_fail'), 'pp-btn-ghost', 'data-ref-input="pp-ds-ref-' + esc(r.id) + '" data-fail-input="pp-ds-fail-' + esc(r.id) + '"');
+            }
+          }
+          return '<tr><td>' + esc(r.businessName) + '</td><td>' + esc(r.pipelineStatus || 'added') + '</td><td>' + esc(r.status || 'registered') + '</td>' +
+            '<td>' + esc(t(DS_MIRROR_LABELS[m.state] || 'ds_state_awaiting')) + (bpc ? ' · ' + esc(t('ds_bpc_note')) : '') + '</td>' +
+            '<td>' + (g === null ? '—' : fmtMoney(g)) + '</td><td>' + (g === null ? '—' : fmtMoney(fcFee(g))) + '</td>' +
+            '<td>' + acts2 + '</td></tr>';
+        }).join('');
+        var partnerRefsCard = '<div class="pp-card"><h2 class="pp-h2">' + esc(t('fc_partner_referrals')) + '</h2>' +
+          '<p class="pp-sub">' + esc(t('fc_forecast')) + ': ' + fmtMoney(pFc.pipelineValue) + ' · ' + esc(t('fc_fees')) + ': ' + fmtMoney(pFc.projectedFees) + '</p>' +
+          (pRefRows ? '<table class="pp-table"><thead><tr><th>' + esc(t('admin_col_business')) + '</th><th>' + esc(t('admin_col_stage')) + '</th><th>' + esc(t('admin_col_fee_status')) + '</th><th>' + esc(t('ds_mirror_state')) + '</th><th>' + esc(t('fc_expected')) + '</th><th>' + esc(t('fc_projected_fee')) + '</th><th></th></tr></thead><tbody>' + pRefRows + '</tbody></table>' : '<p class="pp-sub">' + esc(t('fc_no_partner_referrals')) + '</p>') + '</div>';
         body = '<p>' + abtn('p-back', null, t('admin_back_partners'), 'pp-btn-ghost') + '</p>' +
           '<div class="pp-card"><h2 class="pp-h2">' + esc(p.name) + '</h2>' +
           '<p class="pp-p">' + esc(p.company || '') + (p.company ? ' · ' : '') + esc(p.email || '') + (p.phone ? ' · ' + esc(p.phone) : '') + '</p>' +
@@ -1250,9 +1376,19 @@
           '</tbody></table>' +
           '<div class="pp-actions">' + acts + '</div>' +
           (state.adminLink ? '<div class="pp-linkbox"><code id="pp-admin-link">' + esc(state.adminLink) + '</code> ' + abtn('copy-admin-link', null, t('copy_link')) + '</div>' : '') +
-          '</div>' + channelCard;
+          '</div>' + channelCard + partnerRefsCard;
       } else {
-        var partnerRows = partners.map(function (p) {
+        /* List filter (Dec 8, 2026 Overview redesign): the stat
+           cards navigate here filtered — active partners, or
+           partners awaiting review. 'all' is the unfiltered list. */
+        var pFilter = state.adminPartnersFilter || 'all';
+        var shownPartners = partners.filter(function (p) {
+          if (pFilter === 'active') return p.status === 'active';
+          if (pFilter === 'pending_review') return p.channelReview === 'pending';
+          return true;
+        });
+        var pFilterNote = pFilter === 'all' ? '' : '<p class="pp-sub">' + esc(t('fc_filtered')) + ': ' + esc(pFilter === 'active' ? t('admin_active') : t('admin_pending_review')) + ' ' + abtn('clear-filter', null, t('fc_show_all'), 'pp-btn-ghost') + '</p>';
+        var partnerRows = shownPartners.map(function (p) {
           var ft2 = p.feeTotals || {};
           return '<tr><td>' + esc(p.name) + (p.company ? '<br><span class="pp-muted">' + esc(p.company) + '</span>' : '') + '</td>' +
             '<td>' + esc(p.status) +
@@ -1325,8 +1461,8 @@
             '</div><div><label class="pp-label">' + esc(t('admin_reg_notes')) + '</label><textarea class="pp-input" id="pp-reg-notes" rows="3"></textarea></div>' +
             '<div class="pp-actions">' + abtn('p-register-submit', null, t('admin_register_submit')) + ' ' + abtn('p-register-cancel', null, t('admin_register_cancel'), 'pp-btn-ghost') + '</div></div>';
         }
-        body = '<div class="pp-actions">' + abtn('p-register', null, t('admin_register_partner')) + '</div>' + regForm +
-          (partners.length
+        body = '<div class="pp-actions">' + abtn('p-register', null, t('admin_register_partner')) + '</div>' + regForm + pFilterNote +
+          (shownPartners.length
           ? '<div class="pp-card pp-card-table"><table class="pp-table"><thead><tr><th>' + esc(t('admin_col_partner')) + '</th><th>' + esc(t('status')) + '</th><th>' + esc(t('admin_col_signin')) + '</th><th>' + esc(t('admin_col_clients')) + '</th><th>' + esc(t('admin_col_fees')) + '</th><th>' + esc(t('col_date')) + '</th><th></th></tr></thead><tbody>' + partnerRows + '</tbody></table></div>'
           : '<div class="pp-card"><p class="pp-sub">' + esc(t('admin_no_partners')) + '</p></div>');
       }
@@ -1352,6 +1488,8 @@
           '<tr><td>' + esc(t('admin_col_fee_status')) + '</td><td>' + esc(feeStatus) + '</td></tr>' +
           '<tr><td>' + esc(t('col_approved')) + '</td><td>' + (r.approvedAmount != null ? fmtMoney(r.approvedAmount) : '—') + '</td></tr>' +
           '<tr><td>' + esc(t('col_fee')) + '</td><td>' + (r.feeAmount != null ? fmtMoney(r.feeAmount) : '—') + '</td></tr>' +
+          '<tr><td>' + esc(t('fc_expected')) + '</td><td>' + (r.expectedGross != null ? fmtMoney(r.expectedGross) : esc(t('fc_no_value'))) + '</td></tr>' +
+          '<tr><td>' + esc(t('fc_projected_fee')) + '</td><td>' + (r.expectedGross != null ? fmtMoney(fcFee(r.expectedGross)) : '—') + '</td></tr>' +
           '<tr><td>' + esc(t('col_date')) + '</td><td>' + fmtDate(r.createdAt) + '</td></tr>' +
           '</tbody></table>' +
           (nextStage ? '<div class="pp-actions"><label class="pp-label">' + esc(t('admin_evidence')) + '</label>' +
@@ -1363,18 +1501,32 @@
           '<div class="pp-actions"><label class="pp-label">' + esc(t('admin_set_approved')) + '</label>' +
           '<input class="pp-input" id="pp-approved-amount" type="number" min="0" step="0.01">' +
           abtn('r-set-amount', r.id, t('admin_save_amount')) + ' ' + abtn('r-clear-amount', r.id, t('admin_clear_amount'), 'pp-btn-ghost') + '</div>' +
+          /* Expected value (Dec 8, 2026 Overview redesign): the
+             office enters the forecast basis here. Hidden for
+             Boston Pain Center — BPC never forecasts. */
+          (isBpcReferral(r) ? '' : '<div class="pp-actions"><label class="pp-label">' + esc(t('fc_expected')) + '</label>' +
+          '<input class="pp-input" id="pp-expected-gross" type="number" min="0" step="0.01">' +
+          abtn('r-set-expected', r.id, t('fc_save_expected')) + ' ' + abtn('r-clear-expected', r.id, t('fc_clear_expected'), 'pp-btn-ghost') + '</div>') +
           dsAdminCard(r) +
           '</div>';
       } else {
-        var referralRows = referrals.map(function (r) {
+        /* List filter (Dec 8, 2026 Overview redesign): the stat
+           cards navigate here filtered by mirror state. */
+        var rFilter = state.adminReferralsFilter || 'all';
+        var shownReferrals = referrals.filter(function (r) {
+          if (rFilter === 'all') return true;
+          return dsMirrorOf(r).state === rFilter;
+        });
+        var rFilterNote = rFilter === 'all' ? '' : '<p class="pp-sub">' + esc(t('fc_filtered')) + ': ' + esc(t(DS_MIRROR_LABELS[rFilter] || 'ds_state_awaiting')) + ' ' + abtn('clear-filter', null, t('fc_show_all'), 'pp-btn-ghost') + '</p>';
+        var referralRows = shownReferrals.map(function (r) {
           var p = byPartner[r.contractorId] || {};
           return '<tr><td>' + esc(r.businessName) + '</td><td>' + esc(p.name || '') + (p.company ? ' · ' + esc(p.company) : '') + '</td>' +
             '<td>' + esc(r.pipelineStatus || 'added') + '</td><td>' + esc(r.status || 'registered') + '</td><td>' + esc(t(DS_MIRROR_LABELS[dsMirrorOf(r).state] || 'ds_state_awaiting')) + '</td>' +
             '<td>' + fmtMoney(r.feeAmount) + '</td><td>' + fmtDate(r.createdAt) + '</td><td>' + abtn('r-view', r.id, t('admin_view')) + '</td></tr>';
         }).join('');
-        body = referrals.length
+        body = rFilterNote + (shownReferrals.length
           ? '<div class="pp-card pp-card-table"><table class="pp-table"><thead><tr><th>' + esc(t('admin_col_business')) + '</th><th>' + esc(t('admin_col_partner')) + '</th><th>' + esc(t('admin_col_stage')) + '</th><th>' + esc(t('admin_col_fee_status')) + '</th><th>' + esc(t('ds_mirror_state')) + '</th><th>' + esc(t('col_fee')) + '</th><th>' + esc(t('col_date')) + '</th><th></th></tr></thead><tbody>' + referralRows + '</tbody></table></div>'
-          : '<div class="pp-card"><p class="pp-sub">' + esc(t('admin_no_referrals')) + '</p></div>';
+          : '<div class="pp-card"><p class="pp-sub">' + esc(t('admin_no_referrals')) + '</p></div>');
         if (holds.length) {
           body += '<h2 class="pp-h2">' + esc(t('admin_holds')) + '</h2><div class="pp-card pp-card-table"><table class="pp-table"><tbody>' +
             holds.map(function (h) {
@@ -1465,10 +1617,27 @@
         var partner = partners.filter(function (x) { return x.id === id; })[0];
         var referral = referrals.filter(function (x) { return x.id === id; })[0];
         if (act === 'signout') { api({ action: 'logout' }).then(function () { location.hash = ''; location.reload(); }); return; }
-        if (act === 'tab') { state.adminTab = id; state.adminPartnerId = null; state.adminReferralId = null; state.adminLink = null; state.adminRegister = null; renderAdminView(); return; }
-        if (act === 'p-view') { state.adminPartnerId = id; state.adminLink = null; renderAdminView(); return; }
+        if (act === 'tab') { state.adminTab = id; state.adminPartnerId = null; state.adminReferralId = null; state.adminLink = null; state.adminRegister = null; state.adminPartnersFilter = 'all'; state.adminReferralsFilter = 'all'; renderAdminView(); return; }
+        /* Stat-card navigation (Dec 8, 2026 Overview redesign):
+           each Overview card lands on its matching filtered view
+           — partners/referrals filtered, fees tab as-is. */
+        if (act === 'stat') {
+          var target = id || '';
+          if (target === 'partners') { state.adminTab = 'partners'; state.adminPartnersFilter = 'all'; }
+          else if (target === 'partners-active') { state.adminTab = 'partners'; state.adminPartnersFilter = 'active'; }
+          else if (target === 'partners-pending') { state.adminTab = 'partners'; state.adminPartnersFilter = 'pending_review'; }
+          else if (target === 'referrals') { state.adminTab = 'referrals'; state.adminReferralsFilter = 'all'; }
+          else if (target === 'referrals-awaiting') { state.adminTab = 'referrals'; state.adminReferralsFilter = 'awaiting_review'; }
+          else if (target === 'referrals-pushed') { state.adminTab = 'referrals'; state.adminReferralsFilter = 'pushed'; }
+          else if (target === 'fees') { state.adminTab = 'fees'; }
+          else { state.adminTab = 'overview'; }
+          state.adminPartnerId = null; state.adminReferralId = null; state.adminLink = null; state.adminRegister = null;
+          renderAdminView(); return;
+        }
+        if (act === 'clear-filter') { state.adminPartnersFilter = 'all'; state.adminReferralsFilter = 'all'; renderAdminView(); return; }
+        if (act === 'p-view') { state.adminTab = 'partners'; state.adminPartnerId = id; state.adminLink = null; renderAdminView(); return; }
         if (act === 'p-back') { state.adminPartnerId = null; state.adminLink = null; state.adminRegister = null; renderAdminView(); return; }
-        if (act === 'r-view') { state.adminReferralId = id; renderAdminView(); return; }
+        if (act === 'r-view') { state.adminTab = 'referrals'; state.adminReferralId = id; renderAdminView(); return; }
         if (act === 'r-back') { state.adminReferralId = null; renderAdminView(); return; }
         if (act === 'copy-admin-link') { copyText(state.adminLink, t('link_copied')); return; }
         if (act === 'p-copy-client' && partner) { copyText(partner.clientLink, t('link_copied')); return; }
@@ -1578,9 +1747,18 @@
           return;
         }
         if (act === 'r-clear-amount') { adminPost('set-approved-amount', { referralId: id, amount: null }, t('admin_done')); return; }
+        if (act === 'r-set-expected') {
+          var eg = document.getElementById('pp-expected-gross');
+          adminPost('set-expected-gross', { referralId: id, amount: eg ? Number(eg.value) : 0 }, t('admin_done'));
+          return;
+        }
+        if (act === 'r-clear-expected') { adminPost('set-expected-gross', { referralId: id, amount: null }, t('admin_done')); return; }
         if (act === 'ds-review') { adminPost('mirror-review', { referralId: id }, t('admin_done')); return; }
-        if (act === 'ds-push') { var refEl = document.getElementById('pp-ds-ref'); adminPost('mirror-push', { referralId: id, externalRef: refEl ? refEl.value : '' }, t('admin_done')); return; }
-        if (act === 'ds-fail') { var reasonEl = document.getElementById('pp-ds-fail-reason'); adminPost('mirror-fail', { referralId: id, reason: reasonEl ? reasonEl.value : '' }, t('admin_done')); return; }
+        /* Push/fail read the row's own input when the button
+           names one (partner-detail rows carry per-row inputs);
+           otherwise the referral-detail input. */
+        if (act === 'ds-push') { var refInputId = el.getAttribute('data-ref-input') || 'pp-ds-ref'; var refEl = document.getElementById(refInputId); adminPost('mirror-push', { referralId: id, externalRef: refEl ? refEl.value : '' }, t('admin_done')); return; }
+        if (act === 'ds-fail') { var failInputId = el.getAttribute('data-fail-input') || 'pp-ds-fail-reason'; var reasonEl = document.getElementById(failInputId); adminPost('mirror-fail', { referralId: id, reason: reasonEl ? reasonEl.value : '' }, t('admin_done')); return; }
         if (act === 'ds-change-apply' || act === 'ds-change-reject') { adminPost('review-mirror-change', { referralId: state.adminReferralId, requestId: id, decision: act === 'ds-change-apply' ? 'applied' : 'rejected' }, t('admin_done')); return; }
         if (act === 'h-credit') { adminPost('resolve-hold', { holdId: id, decision: 'credit' }, t('admin_done')); return; }
         if (act === 'h-dismiss') { adminPost('resolve-hold', { holdId: id, decision: 'dismiss' }, t('admin_done')); return; }
@@ -1606,9 +1784,14 @@
   }
 
   /* ------------------------- views ------------------------- */
-  function statCard(label, value, note) {
-    return '<div class="pp-stat"><div class="pp-stat-label">' + esc(label) + '</div><div class="pp-stat-value">' + esc(value) + '</div>' +
-      (note ? '<div class="pp-stat-note">' + esc(note) + '</div>' : '') + '</div>';
+  function statCard(label, value, note, act, id) {
+    var inner = '<div class="pp-stat-label">' + esc(label) + '</div><div class="pp-stat-value">' + esc(value) + '</div>' +
+      (note ? '<div class="pp-stat-note">' + esc(note) + '</div>' : '');
+    /* Clickable stat (Dec 8, 2026 Overview redesign): with an
+       action the card is a button that navigates to its matching
+       filtered view; without one it stays a plain figure. */
+    if (act) return '<button type="button" class="pp-stat pp-stat-link" data-act="' + act + '"' + (id ? ' data-id="' + esc(id) + '"' : '') + '>' + inner + '</button>';
+    return '<div class="pp-stat">' + inner + '</div>';
   }
   function viewDashboard(me) {
     var c = me.contractor;

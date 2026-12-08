@@ -246,6 +246,7 @@ async function ensureTables() {
     pipeline_status text NOT NULL DEFAULT 'added',
     pipeline_history jsonb,
     approved_amount numeric, approved_at timestamptz,
+    expected_gross numeric,
     desk_staff_band text NOT NULL DEFAULT '',
     questionnaire_answers jsonb, questionnaire_submission_id text,
     pipeline_note text, pipeline_updated_at timestamptz,
@@ -407,6 +408,12 @@ async function ensureTables() {
     `ALTER TABLE contractor_referrals ADD COLUMN IF NOT EXISTS business_state text NOT NULL DEFAULT ''`,
     `ALTER TABLE contractor_referrals ADD COLUMN IF NOT EXISTS website text NOT NULL DEFAULT ''`,
     `ALTER TABLE contractor_referrals ADD COLUMN IF NOT EXISTS external_mirror jsonb`,
+    /* Forecast basis (Dec 8, 2026 — Overview redesign): the
+       office-entered EXPECTED owner gross for a referral. Blank
+       until the office enters it (or a mirrored deal amount fills
+       it on read-back); a blank value contributes nothing to the
+       forecast and is never invented. */
+    `ALTER TABLE contractor_referrals ADD COLUMN IF NOT EXISTS expected_gross numeric`,
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS faststart_webinar_at timestamptz`,
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS cnda_entry1_restatement_objected boolean NOT NULL DEFAULT false`,
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS cnda_entry1_restatement_effective_at timestamptz`,
@@ -616,6 +623,9 @@ function rowToReferral(r) {
     pipelineHistory: parseHistory(r.pipeline_history),
     approvedAmount: r.approved_amount === null || r.approved_amount === undefined ? null : Number(r.approved_amount),
     approvedAt: r.approved_at || null,
+    /* Forecast basis: the office-entered expected owner gross
+       (null = not set; never estimated by the portal). */
+    expectedGross: r.expected_gross === null || r.expected_gross === undefined ? null : Number(r.expected_gross),
     deskStaffBand: r.desk_staff_band || '',
     questionnaireAnswers: parseAnswers(r.questionnaire_answers),
     questionnaireSubmissionId: r.questionnaire_submission_id || null,
@@ -1069,7 +1079,8 @@ export async function updateReferral(id, patch) {
     pipelineStatus: 'pipeline_status', questionnaireSubmissionId: 'questionnaire_submission_id',
     pipelineNote: 'pipeline_note', pipelineUpdatedAt: 'pipeline_updated_at',
     approvedAmount: 'approved_amount', approvedAt: 'approved_at', deskStaffBand: 'desk_staff_band',
-    website: 'website', businessCity: 'business_city', businessState: 'business_state'
+    website: 'website', businessCity: 'business_city', businessState: 'business_state',
+    expectedGross: 'expected_gross'
   };
   for (const [k, col] of Object.entries(map)) {
     if (patch[k] !== undefined) { params.push(patch[k]); sets.push(`${col} = $${params.length}`); }

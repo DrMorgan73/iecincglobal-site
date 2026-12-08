@@ -953,6 +953,58 @@ function earningsSummary(referrals) {
   return { projected, payable: t.outstanding, paid: t.paid, earned: t.earned };
 }
 
+/* FORECAST (Dec 8, 2026 — Overview redesign, DrMorgan's order:
+   "redesign, backend each buttons to correct table"). The
+   Overview's primary view is a forecast: projected pipeline value
+   and projected fees — whole program and per partner — from the
+   OFFICE-ENTERED expected owner gross on each referral (blank
+   until the office enters it, or a mirrored deal amount fills it
+   on read-back). Projected fee per referral = the adopted
+   contract schedule on that expected gross (3% of the first
+   $250,000 + 1% above, no cap). A blank expected gross
+   contributes NOTHING — the portal never invents a value.
+   Scope: referrals of partners still in the program (revoked
+   partners excluded, same rule as the earnings rollup and the
+   referral count); Boston Pain Center never forecasts (it never
+   mirrors). This is a PROJECTION for the office — it is not
+   earned fees; the real numbers live in feeTotals /
+   earningsSummary above and stay untouched. */
+function forecastGross(r) {
+  const v = Number(r && r.expectedGross);
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+function overviewForecast(partners, referrals) {
+  const revokedIds = new Set((partners || []).filter(p => p.status === 'revoked').map(p => p.id));
+  const live = (referrals || []).filter(r => !revokedIds.has(r.contractorId) && !isBpcReferral(r));
+  let pipelineValue = 0, projectedFees = 0, withValue = 0;
+  const byPartnerMap = {};
+  for (const p of partners || []) {
+    if (p.status === 'revoked') continue;
+    byPartnerMap[p.id] = { contractorId: p.id, name: p.name || '', company: p.company || '', referralCount: 0, withValue: 0, pipelineValue: 0, projectedFees: 0 };
+  }
+  const byStageMap = {};
+  for (const r of live) {
+    const g = forecastGross(r);
+    const fee = g === null ? 0 : referralFee(g);
+    if (g !== null) { pipelineValue += g; projectedFees += fee; withValue++; }
+    const bp = byPartnerMap[r.contractorId];
+    if (bp) {
+      bp.referralCount++;
+      if (g !== null) { bp.withValue++; bp.pipelineValue += g; bp.projectedFees += fee; }
+    }
+    const st = r.pipelineStatus || 'added';
+    const bs = byStageMap[st] || (byStageMap[st] = { stage: st, referralCount: 0, withValue: 0, pipelineValue: 0, projectedFees: 0 });
+    bs.referralCount++;
+    if (g !== null) { bs.withValue++; bs.pipelineValue += g; bs.projectedFees += fee; }
+  }
+  return {
+    pipelineValue, projectedFees,
+    referralCount: live.length, withValue,
+    byPartner: Object.values(byPartnerMap),
+    byStage: Object.values(byStageMap)
+  };
+}
+
 /* Append one entry to a referral's dated pipeline history. */
 function appendHistory(r, status, note) {
   const hist = Array.isArray(r.pipelineHistory) ? [...r.pipelineHistory] : [];
@@ -1357,6 +1409,13 @@ async function buildAdminListPayload() {
        above (referral detail, Desk, CSV) — only the Overview
        count stops counting them. */
     overviewReferralCount: (referrals || []).filter(r => !revokedIds.has(r.contractorId)).length,
+    /* Forecast (Dec 8, 2026 Overview redesign): projected
+       pipeline value + projected fees, whole program and per
+       partner, from the office-entered expected gross — computed
+       here, server-side, from the referrals table with the
+       revoked + BPC exclusions, so the Overview renders the same
+       numbers the API computed. */
+    overviewForecast: overviewForecast(partners, referrals || []),
     claims: claims || [],
     linkHolds: holds.map(h => ({ ...h, cnda: cndaByHold[h.id] || null })),
     linkHoldsError,
@@ -3525,7 +3584,16 @@ export default async function handler(req, res) {
     if (body.externalStage !== undefined) m.externalStage = str(body.externalStage, 80);
     if (body.dcsaStatus !== undefined) m.dcsaStatus = str(body.dcsaStatus, 80);
     if (body.manifestStatus !== undefined) m.manifestStatus = str(body.manifestStatus, 80);
-    await updateReferral(r.id, { externalMirror: m });
+    const pushPatch = { externalMirror: m };
+    /* Read-back: a deal amount recorded at push fills the
+       forecast basis when the office has not entered an expected
+       value yet — the forecast takes the real recorded figure,
+       it never invents one. */
+    const dealAmount = Number(body.dealAmount);
+    if (Number.isFinite(dealAmount) && dealAmount > 0 && (r.expectedGross === null || r.expectedGross === undefined)) {
+      pushPatch.expectedGross = dealAmount;
+    }
+    await updateReferral(r.id, pushPatch);
     const updated = await readReferral(r.id);
     return json(res, { ok: true, referral: updated, handoff: dsHandoff(updated) });
   }
@@ -3610,6 +3678,33 @@ export default async function handler(req, res) {
     await updateReferral(r.id, { approvedAmount: amount, approvedAt: new Date().toISOString() });
     const updated = await readReferral(r.id);
     return json(res, { ok: true, client: publicClient(updated), referral: updated });
+  }
+
+  /* ---- admin: set (or clear) the EXPECTED owner gross on one
+     referral — the forecast basis (Dec 8, 2026 Overview
+     redesign). The office enters the expected value; blank until
+     entered; a blank value contributes nothing to the forecast.
+     BPC never forecasts, so it refuses BPC like the mirror
+     endpoints. This is an office estimate for the forecast — it
+     never becomes an earned fee (fees still close only through
+     advance-referral on the real Owner Gross). ---- */
+  if (req.method === 'POST' && action === 'set-expected-gross') {
+    const body = await readBody(req);
+    const r = await readReferral(str(body.referralId, 64));
+    if (!r) return json(res, { ok: false, error: 'not_found' }, 404);
+    if (isBpcReferral(r)) return json(res, { ok: false, error: 'bpc_excluded' }, 403);
+    if (body.amount === null || body.amount === undefined) {
+      await updateReferral(r.id, { expectedGross: null });
+      const updated = await readReferral(r.id);
+      return json(res, { ok: true, referral: updated });
+    }
+    const amount = Number(body.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return json(res, { ok: false, error: 'invalid_fields' }, 400);
+    }
+    await updateReferral(r.id, { expectedGross: amount });
+    const updated = await readReferral(r.id);
+    return json(res, { ok: true, referral: updated });
   }
 
   /* ---- admin: rule on one partner-link HOLD (the Desk's hold

@@ -532,6 +532,80 @@ console.log('External mirror — review-then-push, change workflow, partner scop
   await storeMod.updateContractor(partnerQId, { status: 'active' });
 }
 
+/* ================= Overview forecast — expected value, math, exclusions ================= */
+console.log('Overview forecast — expected value, projected fees, exclusions');
+{
+  const partnerFId = crypto.randomUUID();
+  await storeMod.createContractor({ id: partnerFId, email: 'partner-f@example.test', name: 'Partner F', company: 'F Ventures LLC', activationTokenHash: '', source: 'office-invite' });
+  await storeMod.updateContractor(partnerFId, { status: 'active', ndaStatus: 'signed', agreementStatus: 'signed', activatedAt: new Date().toISOString() });
+  const refF = crypto.randomUUID();
+  await storeMod.createReferral({ id: refF, contractorId: partnerFId, businessName: 'F Client Inc', ownerName: 'Fran Owner', ownerEmail: 'fran@fclient.test', industry: 'healthcare' });
+  const refFbpc = crypto.randomUUID();
+  await storeMod.createReferral({ id: refFbpc, contractorId: partnerFId, businessName: 'Boston Pain Center', ownerName: 'Roberto Feliz', ownerEmail: 'rfeliz@bostonpaincenter.org', industry: 'healthcare' });
+
+  // Per-referral projected fee: 3% of the first $250,000 + 1% above.
+  let r = await call('POST', 'set-expected-gross', { cookie: S, body: { referralId: refF, amount: 300000 } });
+  check('set expected gross -> 200, value persists', r.statusCode === 200 && r.payload.referral.expectedGross === 300000, r.payload);
+  r = await call('GET', 'admin-overview', { cookie: S });
+  const fc = r.payload.overviewForecast;
+  check('admin-overview carries the forecast', r.statusCode === 200 && !!fc, fc);
+  const fFc = (fc.byPartner || []).find(x => x.contractorId === partnerFId);
+  check('per-referral projected fee = 3% first $250k + 1% above ($300,000 -> $8,000)', fFc && fFc.pipelineValue === 300000 && fFc.projectedFees === 8000 && fFc.referralCount === 1 && fFc.withValue === 1, fFc);
+  check('whole-program forecast sums the valued referrals (blank contributes nothing)', fc.pipelineValue === 300000 && fc.projectedFees === 8000 && fc.withValue === 1, fc);
+  check('forecast counts the live non-BPC referrals only (4: P Client + Held Biz + Q Client + F Client, BPC excluded)', fc.referralCount === 4, fc);
+  check('forecast groups the pipeline by stage', (fc.byStage || []).some(x => x.stage === 'added' && x.referralCount === 2 && x.pipelineValue === 300000 && x.projectedFees === 8000) && (fc.byStage || []).some(x => x.stage === 'questionnaire_answered' && x.referralCount === 2 && x.pipelineValue === 0), fc.byStage);
+
+  // Revoked partners' referrals contribute nothing, even with a value set.
+  const partnerRId = crypto.randomUUID();
+  await storeMod.createContractor({ id: partnerRId, email: 'partner-r@example.test', name: 'Partner R', company: 'R Ventures LLC', activationTokenHash: '', source: 'office-invite' });
+  await storeMod.updateContractor(partnerRId, { status: 'revoked', ndaStatus: 'signed', agreementStatus: 'signed', activatedAt: new Date().toISOString() });
+  const refR = crypto.randomUUID();
+  await storeMod.createReferral({ id: refR, contractorId: partnerRId, businessName: 'R Client Inc', ownerName: 'Rex Owner', ownerEmail: 'rex@rclient.test', industry: 'healthcare' });
+  r = await call('POST', 'set-expected-gross', { cookie: S, body: { referralId: refR, amount: 100000 } });
+  check('set expected gross on a revoked partner referral -> 200 (writes; forecast still ignores it)', r.statusCode === 200 && r.payload.referral.expectedGross === 100000, r.payload);
+  r = await call('GET', 'admin-overview', { cookie: S });
+  check('revoked partner referral contributes nothing to the forecast', r.payload.overviewForecast.pipelineValue === 300000 && r.payload.overviewForecast.projectedFees === 8000 && !(r.payload.overviewForecast.byPartner || []).some(x => x.contractorId === partnerRId), r.payload.overviewForecast);
+
+  // Validation + gates on the endpoint.
+  r = await call('POST', 'set-expected-gross', { cookie: S, body: { referralId: refF, amount: -5 } });
+  check('negative expected gross -> 400 invalid_fields', r.statusCode === 400 && r.payload.error === 'invalid_fields', r.payload);
+  r = await call('POST', 'set-expected-gross', { cookie: S, body: { referralId: refF, amount: 'abc' } });
+  check('non-numeric expected gross -> 400 invalid_fields', r.statusCode === 400 && r.payload.error === 'invalid_fields', r.payload);
+  r = await call('POST', 'set-expected-gross', { cookie: S, body: { referralId: crypto.randomUUID(), amount: 1000 } });
+  check('unknown referral -> 404', r.statusCode === 404, r.payload);
+  r = await call('POST', 'set-expected-gross', { cookie: S, body: { referralId: refFbpc, amount: 1000 } });
+  check('BPC expected gross -> 403 bpc_excluded', r.statusCode === 403 && r.payload.error === 'bpc_excluded', r.payload);
+  const pLogin = await call('POST', 'login', { cookie: null, body: { username: 'partner.p', password: PARTNER_PW } });
+  const PS = sessionOf(pLogin);
+  r = await call('POST', 'set-expected-gross', { cookie: PS, body: { referralId: refF, amount: 1000 } });
+  check('partner session refused on set-expected-gross', r.statusCode === 401 || r.statusCode === 403, r.statusCode);
+  r = await call('POST', 'set-expected-gross', { cookie: null, body: { referralId: refF, amount: 1000 } });
+  check('anonymous refused on set-expected-gross', r.statusCode === 401, r.statusCode);
+
+  // Clear: the value goes blank and contributes nothing again.
+  r = await call('POST', 'set-expected-gross', { cookie: S, body: { referralId: refF, amount: null } });
+  check('clear expected gross -> 200, blank again', r.statusCode === 200 && r.payload.referral.expectedGross === null, r.payload);
+  r = await call('GET', 'admin-overview', { cookie: S });
+  check('cleared value contributes nothing to the forecast', r.payload.overviewForecast.pipelineValue === 0 && r.payload.overviewForecast.projectedFees === 0 && r.payload.overviewForecast.withValue === 0 && r.payload.overviewForecast.referralCount === 4, r.payload.overviewForecast);
+
+  // Mirror-push dealAmount fills a blank expected gross on read-back, never overwrites a set one.
+  r = await call('POST', 'mirror-review', { cookie: S, body: { referralId: refF } });
+  check('review the F referral first (review-then-push)', r.statusCode === 200 && r.payload.referral.externalMirror.state === 'reviewed', r.payload);
+  r = await call('POST', 'mirror-push', { cookie: S, body: { referralId: refF, externalRef: 'DS-F-1', dealAmount: 120000 } });
+  check('mirror-push with dealAmount fills a blank expected gross', r.statusCode === 200 && r.payload.referral.expectedGross === 120000, r.payload);
+  r = await call('POST', 'set-expected-gross', { cookie: S, body: { referralId: refF, amount: 200000 } });
+  check('office sets the expected gross to $200,000', r.statusCode === 200 && r.payload.referral.expectedGross === 200000, r.payload);
+  r = await call('POST', 'mirror-fail', { cookie: S, body: { referralId: refF, reason: 'test reset' } });
+  check('fail to reset the mirror state', r.statusCode === 200 && r.payload.referral.externalMirror.state === 'failed', r.payload);
+  r = await call('POST', 'mirror-review', { cookie: S, body: { referralId: refF } });
+  check('review again for the overwrite test', r.statusCode === 200, r.payload);
+  r = await call('POST', 'mirror-push', { cookie: S, body: { referralId: refF, externalRef: 'DS-F-2', dealAmount: 99999 } });
+  check('mirror-push dealAmount does NOT overwrite a set expected gross', r.statusCode === 200 && r.payload.referral.expectedGross === 200000, r.payload);
+  // Leave refF pushed with a value, so the forecast stays valued.
+  r = await call('GET', 'admin-overview', { cookie: S });
+  check('forecast after the read-back fill values the program at $200,000 -> $6,000', r.payload.overviewForecast.pipelineValue === 200000 && r.payload.overviewForecast.projectedFees === 6000, r.payload.overviewForecast);
+}
+
 /* ================= render: EXECUTE the dashboard =================
    The real partners/app.js runs in a DOM stub whose fetch serves
    the admin fixtures. querySelectorAll('[data-act]') parses the
@@ -549,11 +623,11 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
   const partnerRevoked = { id: 'p3', name: 'Revoked R', company: 'R LLC', email: 'r@x.test', phone: '', status: 'revoked', ndaStatus: 'signed', agreementStatus: 'signed', agreementSignedAt: '2026-11-06T00:00:00.000Z', username: 'Revoked.R', credentialsSet: true, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-04T00:00:00.000Z', clientLink: '', inviteLink: '' };
   const partnerInvited = { id: 'p4', name: 'Invited I', company: 'I LLC', email: 'i@x.test', phone: '', status: 'invited', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: '', credentialsSet: false, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-07T00:00:00.000Z', clientLink: '', inviteLink: 'https://partners.iecincglobal.com/join/CODE4', channelReview: 'pending', industry: '', location: '', staffCount: null, yearsInBusiness: null, systems: [], sellerContacts: [], leadSource: '', leadSourceDetails: '', nextSteps: '', dealAmount: null, dealStage: '', channelRep: '', dcsaStatus: '', dcsaDate: null, dcsaFee: null, dcsaLegalNameStatus: '', dcsaNameMismatch: false, manifestStatus: '', manifestLink: '', channelPushedAt: null, channelRef: '', channelActivity: [{ at: '2026-11-07T00:00:00.000Z', event: 'registered' }] };
   const partnerReviewed = { id: 'p6', name: 'Reviewed R', company: 'R LLC', email: 'rr@x.test', phone: '617-555-0111', status: 'invited', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: '', credentialsSet: false, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-08T00:00:00.000Z', clientLink: '', inviteLink: 'https://partners.iecincglobal.com/join/CODE6', channelReview: 'reviewed', industry: 'Healthcare & medical', location: 'USA', staffCount: 43, yearsInBusiness: 25, systems: ['CRM', 'Email'], sellerContacts: [{ name: 'Second Contact', title: 'Operations', email: 'second@x.test', phone: '617-555-0101' }], leadSource: 'Partner referral', leadSourceDetails: 'Mohammed Morgan', nextSteps: 'Send the DCSA.', dealAmount: null, dealStage: '', channelRep: '', dcsaStatus: '', dcsaDate: null, dcsaFee: null, dcsaLegalNameStatus: '', dcsaNameMismatch: false, manifestStatus: '', manifestLink: '', channelPushedAt: null, channelRef: '', channelActivity: [{ at: '2026-11-08T00:00:00.000Z', event: 'registered' }, { at: '2026-11-08T01:00:00.000Z', event: 'reviewed' }] };
-  const refRow = { id: 'r1', contractorId: 'p1', businessName: 'Client Biz', ownerName: 'Olive Owner', ownerEmail: 'olive@biz.test', website: 'https://clientbiz.test', businessCity: 'Boston', businessState: 'MA', employees: 43, yearsRecords: 25, systems: 'Accounting, CRM, Email', pipelineStatus: 'added', status: 'registered', feeAmount: null, approvedAmount: null, createdAt: '2026-11-02T00:00:00.000Z', externalMirror: { state: 'awaiting_review', reviewedAt: null, pushedAt: null, externalRef: '', externalRep: 'Anna Sofia', externalStage: '', dcsaStatus: '', manifestStatus: '', lastError: '', changeRequests: [{ id: 'mc-1', field: 'website', value: 'https://clientbiz-new.test', requestedBy: 'Partner P', requestedAt: '2026-12-08T00:00:00.000Z', state: 'requested', reviewedAt: null }] } };
+  const refRow = { id: 'r1', contractorId: 'p1', businessName: 'Client Biz', ownerName: 'Olive Owner', ownerEmail: 'olive@biz.test', website: 'https://clientbiz.test', businessCity: 'Boston', businessState: 'MA', employees: 43, yearsRecords: 25, systems: 'Accounting, CRM, Email', pipelineStatus: 'added', status: 'registered', feeAmount: null, approvedAmount: null, expectedGross: 300000, createdAt: '2026-11-02T00:00:00.000Z', externalMirror: { state: 'awaiting_review', reviewedAt: null, pushedAt: null, externalRef: '', externalRep: 'Anna Sofia', externalStage: '', dcsaStatus: '', manifestStatus: '', lastError: '', changeRequests: [{ id: 'mc-1', field: 'website', value: 'https://clientbiz-new.test', requestedBy: 'Partner P', requestedAt: '2026-12-08T00:00:00.000Z', state: 'requested', reviewedAt: null }] } };
   const refRowRevoked = { id: 'r2', contractorId: 'p3', businessName: 'Revoked Client', ownerName: 'Rex Revoked', ownerEmail: 'rex@revoked.test', pipelineStatus: 'added', status: 'registered', feeAmount: null, approvedAmount: null, createdAt: '2026-11-03T00:00:00.000Z' };
   const hold1 = { id: 'h1', contractorId: 'p1', businessName: 'Held Biz LLC', ownerName: 'Hank Held', ownerEmail: 'hank@heldbiz.test' };
   const hold2 = { id: 'h2', contractorId: 'p1', businessName: 'Dismiss Biz LLC', ownerName: 'Dee Miss', ownerEmail: 'dee@dismiss.test' };
-  const overview = () => ({ ok: true, contractors: [JSON.parse(JSON.stringify(partnerRow)), JSON.parse(JSON.stringify(partnerPaused)), JSON.parse(JSON.stringify(partnerRevoked)), JSON.parse(JSON.stringify(partnerInvited)), JSON.parse(JSON.stringify(partnerReviewed))], referrals: [JSON.parse(JSON.stringify(refRow)), JSON.parse(JSON.stringify(refRowRevoked))], overviewReferralCount: 1, claims: [], linkHolds: [JSON.parse(JSON.stringify(hold1)), JSON.parse(JSON.stringify(hold2))], pipeline: PIPELINE, channelReferralLink: 'https://datasupply.ai/r/D0LK2U5V' });
+  const overview = () => ({ ok: true, contractors: [JSON.parse(JSON.stringify(partnerRow)), JSON.parse(JSON.stringify(partnerPaused)), JSON.parse(JSON.stringify(partnerRevoked)), JSON.parse(JSON.stringify(partnerInvited)), JSON.parse(JSON.stringify(partnerReviewed))], referrals: [JSON.parse(JSON.stringify(refRow)), JSON.parse(JSON.stringify(refRowRevoked))], overviewReferralCount: 1, overviewForecast: { pipelineValue: 300000, projectedFees: 8000, referralCount: 1, withValue: 1, byPartner: [{ contractorId: 'p1', name: 'Partner P', company: 'P LLC', referralCount: 1, withValue: 1, pipelineValue: 300000, projectedFees: 8000 }], byStage: [{ stage: 'added', referralCount: 1, withValue: 1, pipelineValue: 300000, projectedFees: 8000 }] }, claims: [], linkHolds: [JSON.parse(JSON.stringify(hold1)), JSON.parse(JSON.stringify(hold2))], pipeline: PIPELINE, channelReferralLink: 'https://datasupply.ai/r/D0LK2U5V' });
   const posts = [];
   let liveOverview = overview();
   const fetchStub = async (url, opts = {}) => {
@@ -577,6 +651,7 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     else if (action === 'advance-client') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) r.pipelineStatus = b.status; payload = { ok: true, client: { id: b.referralId } }; }
     else if (action === 'advance-referral') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) { r.status = b.status; if (b.status === 'license_closed') r.feeAmount = 3000; if (b.status === 'fee_paid') r.feePaidAt = new Date().toISOString(); } payload = { ok: true, referral: r }; }
     else if (action === 'set-approved-amount') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) { r.approvedAmount = b.amount == null ? null : b.amount; r.approvedAt = b.amount == null ? null : new Date().toISOString(); } payload = { ok: true, referral: r }; }
+    else if (action === 'set-expected-gross') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) r.expectedGross = b.amount == null ? null : b.amount; payload = { ok: true, referral: r }; }
     else if (action === 'mirror-review') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) { r.externalMirror = Object.assign({}, r.externalMirror, { state: 'reviewed', reviewedAt: new Date().toISOString() }); } payload = { ok: true, referral: r }; }
     else if (action === 'mirror-push') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) { r.externalMirror = Object.assign({}, r.externalMirror, { state: 'pushed', pushedAt: new Date().toISOString(), externalRef: b.externalRef || '' }); } payload = { ok: true, referral: r, handoff: { externalLink: 'https://datasupply.ai/r/D0LK2U5V' } }; }
     else if (action === 'mirror-fail') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) { r.externalMirror = Object.assign({}, r.externalMirror, { state: 'failed', lastError: b.reason || 'push failed' }); } payload = { ok: true, referral: r }; }
@@ -605,15 +680,21 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
       if (!String(sel).includes('data-act')) return [];
       /* Element stubs are cached by act+id: wireAdminActions
          registers handlers on the instances it is handed, and the
-         test later clicks those SAME instances. */
+         test later clicks those SAME instances. data-* attributes
+         beyond data-id are parsed too, so a button's own row
+         input (data-ref-input / data-fail-input) is visible to
+         its click handler; the cache key includes the row input
+         so two buttons for the same referral on different views
+         stay distinct instances. */
       const cache = (globalThis.__elCache = globalThis.__elCache || new Map());
       const out = [];
-      const re = /data-act="([a-z-]+)"(?:\s+data-id="([^"]*)")?/g;
+      const re = /data-act="([a-z-]+)"((?:\s+data-[a-z-]+="[^"]*")*)/g;
       let m;
       while ((m = re.exec(rootEl.innerHTML))) {
-        const key = m[1] + '|' + (m[2] || '');
+        const attrs = { 'data-act': m[1], 'data-id': null };
+        for (const a of m[2].matchAll(/data-([a-z-]+)="([^"]*)"/g)) attrs['data-' + a[1]] = a[2];
+        const key = m[1] + '|' + (attrs['data-id'] || '') + '|' + (attrs['data-ref-input'] || '');
         if (!cache.has(key)) {
-          const attrs = { 'data-act': m[1], 'data-id': m[2] || null };
           cache.set(key, { attrs, handlers: {}, addEventListener(ev, fn) { this.handlers[ev] = fn; }, getAttribute(k) { return this.attrs[k]; } });
         }
         out.push(cache.get(key));
@@ -647,6 +728,19 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     check('overview renders with tab nav + referral view buttons', rootEl.innerHTML.includes('data-act="tab"') && rootEl.innerHTML.includes('data-act="r-view"'), rootEl.innerHTML.slice(0, 200));
     check('overview referrals stat counts only in-program partners (1, not 2)', rootEl.innerHTML.includes('<div class="pp-stat-label">Referrals</div><div class="pp-stat-value">1</div>'), rootEl.innerHTML.slice(0, 800));
     check('overview pending-review stat counts the awaiting-review partner (1)', rootEl.innerHTML.includes('<div class="pp-stat-label">Pending review</div><div class="pp-stat-value">1</div>'), rootEl.innerHTML.slice(0, 1500));
+    /* Forecast first (Dec 8, 2026 Overview redesign): the
+       whole-program projection renders from the server payload,
+       with the per-partner table below it — and every count card
+       is a button that lands on its matching filtered view. */
+    check('overview renders the forecast first with the whole-program numbers', rootEl.innerHTML.includes('Forecast') && rootEl.innerHTML.includes('$300,000') && rootEl.innerHTML.includes('$8,000') && rootEl.innerHTML.includes('Forecast by partner') && rootEl.innerHTML.includes('Pipeline by stage'), rootEl.innerHTML.slice(0, 1500));
+    check('overview stat cards carry their navigation targets', rootEl.innerHTML.includes('data-act="stat" data-id="referrals-awaiting"') && rootEl.innerHTML.includes('data-act="stat" data-id="referrals-pushed"') && rootEl.innerHTML.includes('data-act="stat" data-id="partners-pending"') && rootEl.innerHTML.includes('data-act="stat" data-id="partners-active"'), '');
+    check('stat click awaiting -> referrals tab filtered to awaiting_review', await clickAct('stat', 'referrals-awaiting') && rootEl.innerHTML.includes('Client Biz') && rootEl.innerHTML.includes('data-act="clear-filter"'), '');
+    check('clear filter restores the full referrals list', await clickAct('clear-filter') && !rootEl.innerHTML.includes('data-act="clear-filter"') && rootEl.innerHTML.includes('Client Biz') && rootEl.innerHTML.includes('Revoked Client'), '');
+    check('stat click partners-pending -> partners tab filtered to pending review', await clickAct('tab', 'overview') && await clickAct('stat', 'partners-pending') && rootEl.innerHTML.includes('<td>Invited I') && !rootEl.innerHTML.includes('<td>Partner P') && !rootEl.innerHTML.includes('<td>Reviewed R'), '');
+    check('clear filter restores the full partners list', await clickAct('clear-filter') && rootEl.innerHTML.includes('<td>Partner P') && rootEl.innerHTML.includes('<td>Invited I'), '');
+    check('stat click partners-active -> partners tab filtered to active', await clickAct('tab', 'overview') && await clickAct('stat', 'partners-active') && rootEl.innerHTML.includes('<td>Partner P') && !rootEl.innerHTML.includes('<td>Paused Pa') && !rootEl.innerHTML.includes('<td>Revoked R'), '');
+    check('forecast partner card View opens that partner detail with all his referrals', await clickAct('tab', 'overview') && await clickAct('p-view', 'p1') && rootEl.innerHTML.includes('This partner&#39;s referrals') && rootEl.innerHTML.includes('Client Biz') && rootEl.innerHTML.includes('data-act="ds-review"'), '');
+    check('back to the partners list', await clickAct('p-back') && rootEl.innerHTML.includes('data-act="p-view"'), '');
     check('tab click -> partners section renders', await clickAct('tab', 'partners') && rootEl.innerHTML.includes('data-act="p-view"'), '');
     check('partner view click -> detail renders its action buttons', await clickAct('p-view', 'p1') && rootEl.innerHTML.includes('data-act="p-set-nda"') && rootEl.innerHTML.includes('data-act="p-send-invite"') && rootEl.innerHTML.includes('data-act="p-copy-client"'), '');
     check('Mark NDA button fires the real set-nda POST for p1', await clickAct('p-set-nda', 'p1') && posts.some(x => x.action === 'set-nda' && x.body.contractorId === 'p1'), posts);
@@ -667,6 +761,12 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     globalThis.document.getElementById('pp-owner-gross').value = '100000';
     check('license close fires with the typed Owner Gross', await clickAct('r-advance-fee', 'r1') && posts.some(x => x.action === 'advance-referral' && x.body.status === 'license_closed' && x.body.ownerGross === 100000), posts);
     check('fee paid fires the final fee step', await clickAct('r-advance-fee', 'r1') && posts.some(x => x.action === 'advance-referral' && x.body.status === 'fee_paid'), posts);
+    /* Expected value (Dec 8, 2026 Overview redesign): the
+       office enters the forecast basis on the referral detail. */
+    check('referral detail renders the expected value + projected fee rows and the set/clear control', rootEl.innerHTML.includes('Expected value ($)') && rootEl.innerHTML.includes('Projected fee') && rootEl.innerHTML.includes('$300,000') && rootEl.innerHTML.includes('$8,000') && rootEl.innerHTML.includes('data-act="r-set-expected"') && rootEl.innerHTML.includes('data-act="r-clear-expected"'), '');
+    globalThis.document.getElementById('pp-expected-gross').value = '250000';
+    check('save expected value fires set-expected-gross with the typed figure', await clickAct('r-set-expected', 'r1') && posts.some(x => x.action === 'set-expected-gross' && x.body.referralId === 'r1' && x.body.amount === 250000) && rootEl.innerHTML.includes('$250,000') && rootEl.innerHTML.includes('$7,500'), posts);
+    check('clear expected value fires set-expected-gross with null', await clickAct('r-clear-expected', 'r1') && posts.some(x => x.action === 'set-expected-gross' && x.body.referralId === 'r1' && x.body.amount === null) && rootEl.innerHTML.includes('No expected value yet'), posts);
     check('referral detail renders the external match section with the stored values', rootEl.innerHTML.includes('External match') && rootEl.innerHTML.includes('data-act="ds-review"') && rootEl.innerHTML.includes('https://clientbiz.test') && rootEl.innerHTML.includes('Awaiting review'), '');
     check('mark reviewed fires mirror-review and the push action appears', await clickAct('ds-review', 'r1') && posts.some(x => x.action === 'mirror-review' && x.body.referralId === 'r1') && rootEl.innerHTML.includes('data-act="ds-push"') && !rootEl.innerHTML.includes('data-act="ds-review"'), posts);
     globalThis.document.getElementById('pp-ds-ref').value = 'DS-TEST-1';
@@ -726,6 +826,16 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     }
     check('overview tab renders again', await clickAct('tab', 'overview') && rootEl.innerHTML.includes('data-act="r-view"'), '');
     check('overview shows the external mirror counts (1 pushed, 1 awaiting)', rootEl.innerHTML.includes('<div class="pp-stat-label">Mirrored</div><div class="pp-stat-value">1</div>') && rootEl.innerHTML.includes('<div class="pp-stat-label">Awaiting review</div><div class="pp-stat-value">1</div>'), rootEl.innerHTML.slice(0, 1200));
+    /* Partner-detail transfer (Dec 8, 2026 — DrMorgan's order):
+       the partner detail lists ALL his referrals, each with the
+       same review-then-push transfer action as the referral
+       detail, reading that row's own reference input. The
+       revoked partner's referral is the untouched one left to
+       transfer here — r1 is already pushed by the flow above. */
+    check('partner detail lists all his referrals with their transfer actions', await clickAct('tab', 'partners') && await clickAct('p-view', 'p3') && rootEl.innerHTML.includes('This partner&#39;s referrals') && rootEl.innerHTML.includes('Revoked Client') && rootEl.innerHTML.includes('data-act="ds-review"'), '');
+    check('partner-detail review fires mirror-review and the push action appears', await clickAct('ds-review', 'r2') && posts.some(x => x.action === 'mirror-review' && x.body.referralId === 'r2') && rootEl.innerHTML.includes('data-act="ds-push"'), posts);
+    globalThis.document.getElementById('pp-ds-ref-r2').value = 'DS-PD-2';
+    check('partner-detail push fires mirror-push with the row\'s own reference', await clickAct('ds-push', 'r2') && posts.some(x => x.action === 'mirror-push' && x.body.referralId === 'r2' && x.body.externalRef === 'DS-PD-2') && rootEl.innerHTML.includes('Pushed'), posts);
     globalThis.document.querySelectorAll('[data-act]').forEach(e => renderedActs.add(e.attrs['data-act']));
     const missing = [...renderedActs].filter(a => !src.includes("act === '" + a + "'"));
     check('every RENDERED data-act has a dispatch branch (' + [...renderedActs].join(', ') + ')', missing.length === 0, missing);
