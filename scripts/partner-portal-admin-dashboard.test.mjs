@@ -347,8 +347,13 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
   const src = readFileSync(new URL('../partners/app.js', import.meta.url), 'utf8');
   const PIPELINE = ['added', 'questionnaire_sent', 'questionnaire_answered', 'assessment_done', 'cnda_sent', 'cnda_signed', 'ready_to_register', 'registered', 'intake_review', 'valuation_packaging', 'presented', 'buyer_diligence', 'offer_received', 'negotiating_terms', 'license_sent', 'license_signed', 'data_delivery', 'acceptance_review', 'awaiting_payment', 'deal_closed'];
   const partnerRow = { id: 'p1', name: 'Partner P', company: 'P LLC', email: 'p@x.test', phone: '', status: 'active', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: 'Partner.P', credentialsSet: true, feeTotals: { earned: 3000, paid: 0, outstanding: 3000 }, createdAt: '2026-11-01T00:00:00.000Z', clientLink: 'https://iecincglobal.com/r/CODE1', inviteLink: 'https://partners.iecincglobal.com/join/CODE2' };
+  const partnerPaused = { id: 'p2', name: 'Paused Pa', company: 'Pa LLC', email: 'pa@x.test', phone: '', status: 'paused', ndaStatus: 'signed', agreementStatus: 'signed', agreementSignedAt: '2026-11-05T00:00:00.000Z', username: 'Paused.Pa', credentialsSet: true, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-03T00:00:00.000Z', clientLink: '', inviteLink: '' };
+  const partnerRevoked = { id: 'p3', name: 'Revoked R', company: 'R LLC', email: 'r@x.test', phone: '', status: 'revoked', ndaStatus: 'signed', agreementStatus: 'signed', agreementSignedAt: '2026-11-06T00:00:00.000Z', username: 'Revoked.R', credentialsSet: true, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-04T00:00:00.000Z', clientLink: '', inviteLink: '' };
+  const partnerInvited = { id: 'p4', name: 'Invited I', company: 'I LLC', email: 'i@x.test', phone: '', status: 'invited', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: '', credentialsSet: false, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-07T00:00:00.000Z', clientLink: '', inviteLink: 'https://partners.iecincglobal.com/join/CODE4' };
   const refRow = { id: 'r1', contractorId: 'p1', businessName: 'Client Biz', ownerName: 'Olive Owner', ownerEmail: 'olive@biz.test', pipelineStatus: 'added', status: 'registered', feeAmount: null, approvedAmount: null, createdAt: '2026-11-02T00:00:00.000Z' };
-  const overview = () => ({ ok: true, contractors: [JSON.parse(JSON.stringify(partnerRow))], referrals: [JSON.parse(JSON.stringify(refRow))], claims: [], linkHolds: [], pipeline: PIPELINE });
+  const hold1 = { id: 'h1', contractorId: 'p1', businessName: 'Held Biz LLC', ownerName: 'Hank Held', ownerEmail: 'hank@heldbiz.test' };
+  const hold2 = { id: 'h2', contractorId: 'p1', businessName: 'Dismiss Biz LLC', ownerName: 'Dee Miss', ownerEmail: 'dee@dismiss.test' };
+  const overview = () => ({ ok: true, contractors: [JSON.parse(JSON.stringify(partnerRow)), JSON.parse(JSON.stringify(partnerPaused)), JSON.parse(JSON.stringify(partnerRevoked)), JSON.parse(JSON.stringify(partnerInvited))], referrals: [JSON.parse(JSON.stringify(refRow))], claims: [], linkHolds: [JSON.parse(JSON.stringify(hold1)), JSON.parse(JSON.stringify(hold2))], pipeline: PIPELINE });
   const posts = [];
   let liveOverview = overview();
   const fetchStub = async (url, opts = {}) => {
@@ -360,6 +365,16 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     else if (action === 'admin-materials') payload = { ok: true, materials: [{ id: 'agreement', title: 'Partner Agreement', meta: 'v', format: 'html' }] };
     else if (action === 'admin-material') payload = { ok: true, material: { id: 'agreement', title: 'Partner Agreement', format: 'html', content: '<p>Agreement text</p>' } };
     else if (action === 'set-nda') { posts.push({ action, body: JSON.parse(opts.body || '{}') }); liveOverview.contractors[0].ndaStatus = 'signed'; payload = { ok: true, ndaStatus: 'signed' }; }
+    else if (action === 'send-invitation') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); payload = { ok: true, emailed: true }; }
+    else if (action === 'invite') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); payload = { ok: true, activationUrl: 'https://partners.iecincglobal.com/activate?t=MINTED' }; }
+    else if (action === 'admin-reset-password') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); payload = { ok: true, emailed: true }; }
+    else if (action === 'set-status') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const p = liveOverview.contractors.find(x => x.id === b.contractorId); if (p) p.status = b.status; payload = { ok: true, status: b.status }; }
+    else if (action === 'reactivate') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const p = liveOverview.contractors.find(x => x.id === b.contractorId); if (p) p.status = 'invited'; payload = { ok: true, status: 'invited', activationUrl: 'https://partners.iecincglobal.com/activate?t=REACT' }; }
+    else if (action === 'admin-delete-contractor') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); liveOverview.contractors = liveOverview.contractors.filter(x => x.id !== b.contractorId); payload = { ok: true, deleted: { id: b.contractorId } }; }
+    else if (action === 'advance-client') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) r.pipelineStatus = b.status; payload = { ok: true, client: { id: b.referralId } }; }
+    else if (action === 'advance-referral') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) { r.status = b.status; if (b.status === 'license_closed') r.feeAmount = 3000; if (b.status === 'fee_paid') r.feePaidAt = new Date().toISOString(); } payload = { ok: true, referral: r }; }
+    else if (action === 'set-approved-amount') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) { r.approvedAmount = b.amount == null ? null : b.amount; r.approvedAt = b.amount == null ? null : new Date().toISOString(); } payload = { ok: true, referral: r }; }
+    else if (action === 'resolve-hold') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); liveOverview.linkHolds = liveOverview.linkHolds.filter(x => x.id !== b.holdId); payload = b.decision === 'credit' ? { ok: true, credited: 'r-new' } : { ok: true, dismissed: b.holdId }; }
     else if (opts.method === 'POST') { posts.push({ action, body: JSON.parse(opts.body || '{}') }); }
     return { status: 200, json: async () => payload };
   };
@@ -368,9 +383,17 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
   }
   const rootEl = makeEl();
   const saved = { window: globalThis.window, document: globalThis.document, location: globalThis.location, fetch: globalThis.fetch };
-  globalThis.window = { addEventListener() {} };
+  globalThis.window = { addEventListener() {}, confirm() { return true; } };
   globalThis.document = {
-    getElementById(id) { return id === 'pp-root' ? rootEl : makeEl(); },
+    getElementById(id) {
+      if (id === 'pp-root') return rootEl;
+      /* Inputs are cached by id so the test can preset a typed
+         value (approved amount, evidence, Owner Gross) and the
+         click handler reads that same value back. */
+      const cache = (globalThis.__idCache = globalThis.__idCache || new Map());
+      if (!cache.has(id)) cache.set(id, makeEl());
+      return cache.get(id);
+    },
     querySelectorAll(sel) {
       if (!String(sel).includes('data-act')) return [];
       /* Element stubs are cached by act+id: wireAdminActions
@@ -421,6 +444,50 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     check('after the POST the detail re-renders from the refreshed overview (NDA now signed, button gone)', !rootEl.innerHTML.includes('data-act="p-set-nda"'), '');
     check('materials tab renders the library', await clickAct('tab', 'materials') && rootEl.innerHTML.includes('data-act="m-view"'), '');
     check('material view renders the document + download button', await clickAct('m-view', 'agreement') && rootEl.innerHTML.includes('data-act="m-download"') && rootEl.innerHTML.includes('Agreement text'), '');
+    check('material download fires', await clickAct('m-download', 'agreement'), '');
+    /* Referral detail — every control on it fires its real POST. */
+    check('referrals tab renders the list + holds', await clickAct('tab', 'referrals') && rootEl.innerHTML.includes('data-act="r-view"') && rootEl.innerHTML.includes('data-act="h-credit"'), '');
+    check('referral view renders its action buttons', await clickAct('r-view', 'r1') && rootEl.innerHTML.includes('data-act="r-advance-client"') && rootEl.innerHTML.includes('data-act="r-set-amount"') && rootEl.innerHTML.includes('data-act="r-clear-amount"'), '');
+    globalThis.document.getElementById('pp-approved-amount').value = '125000';
+    check('save amount fires set-approved-amount with the typed figure', await clickAct('r-set-amount', 'r1') && posts.some(x => x.action === 'set-approved-amount' && x.body.referralId === 'r1' && x.body.amount === 125000), posts);
+    check('clear amount fires set-approved-amount with null', await clickAct('r-clear-amount', 'r1') && posts.some(x => x.action === 'set-approved-amount' && x.body.referralId === 'r1' && x.body.amount === null), posts);
+    check('advance client fires advance-client one step', await clickAct('r-advance-client', 'r1') && posts.some(x => x.action === 'advance-client' && x.body.referralId === 'r1' && x.body.status === 'questionnaire_sent'), posts);
+    globalThis.document.getElementById('pp-adv-evidence').value = 'submission TEST-001';
+    check('evidence-gated step fires with the typed evidence', await clickAct('r-advance-client', 'r1') && posts.some(x => x.action === 'advance-client' && x.body.status === 'questionnaire_answered' && x.body.evidence === 'submission TEST-001'), posts);
+    check('advance fee fires advance-referral one step', await clickAct('r-advance-fee', 'r1') && posts.some(x => x.action === 'advance-referral' && x.body.referralId === 'r1' && x.body.status === 'agreement_signed'), posts);
+    globalThis.document.getElementById('pp-owner-gross').value = '100000';
+    check('license close fires with the typed Owner Gross', await clickAct('r-advance-fee', 'r1') && posts.some(x => x.action === 'advance-referral' && x.body.status === 'license_closed' && x.body.ownerGross === 100000), posts);
+    check('fee paid fires the final fee step', await clickAct('r-advance-fee', 'r1') && posts.some(x => x.action === 'advance-referral' && x.body.status === 'fee_paid'), posts);
+    check('back returns to the referrals list', await clickAct('r-back') && rootEl.innerHTML.includes('data-act="r-view"'), '');
+    check('credit hold fires resolve-hold credit and the hold leaves the list', await clickAct('h-credit', 'h1') && posts.some(x => x.action === 'resolve-hold' && x.body.holdId === 'h1' && x.body.decision === 'credit') && !rootEl.innerHTML.includes('data-act="h-credit" data-id="h1"'), posts);
+    check('dismiss hold fires resolve-hold dismiss and the hold leaves the list', await clickAct('h-dismiss', 'h2') && posts.some(x => x.action === 'resolve-hold' && x.body.holdId === 'h2' && x.body.decision === 'dismiss') && !rootEl.innerHTML.includes('data-act="h-dismiss" data-id="h2"'), posts);
+    /* Paused / revoked / invited partner details. */
+    check('partners tab renders the list', await clickAct('tab', 'partners') && rootEl.innerHTML.includes('data-act="p-view"'), '');
+    check('paused partner detail offers resume', await clickAct('p-view', 'p2') && rootEl.innerHTML.includes('data-act="p-resume"'), '');
+    check('resume fires set-status active and the pause button returns', await clickAct('p-resume', 'p2') && posts.some(x => x.action === 'set-status' && x.body.contractorId === 'p2' && x.body.status === 'active') && rootEl.innerHTML.includes('data-act="p-pause"'), posts);
+    check('back to the partners list', await clickAct('p-back') && rootEl.innerHTML.includes('data-act="p-view"'), '');
+    check('revoked partner detail offers reactivate', await clickAct('p-view', 'p3') && rootEl.innerHTML.includes('data-act="p-reactivate"'), '');
+    check('reactivate fires and the record returns to invited', await clickAct('p-reactivate', 'p3') && posts.some(x => x.action === 'reactivate' && x.body.contractorId === 'p3') && rootEl.innerHTML.includes('data-act="p-delete"'), posts);
+    check('back to the partners list', await clickAct('p-back') && rootEl.innerHTML.includes('data-act="p-view"'), '');
+    check('invited partner detail offers delete', await clickAct('p-view', 'p4') && rootEl.innerHTML.includes('data-act="p-delete"'), '');
+    check('send invitation fires for the invited partner', await clickAct('p-send-invite', 'p4') && posts.some(x => x.action === 'send-invitation' && x.body.contractorId === 'p4'), posts);
+    check('mint link renders the activation link box', await clickAct('p-mint-link', 'p4') && rootEl.innerHTML.includes('id="pp-admin-link"'), '');
+    check('copy activation link fires', await clickAct('copy-admin-link'), '');
+    check('delete fires admin-delete-contractor with confirm and the record leaves the list', await clickAct('p-delete', 'p4') && posts.some(x => x.action === 'admin-delete-contractor' && x.body.contractorId === 'p4' && x.body.confirm === true) && !rootEl.innerHTML.includes('Invited I'), posts);
+    /* Active partner detail — reset, copies, pause/resume round-trip. */
+    check('active partner detail offers reset + copies', await clickAct('p-view', 'p1') && rootEl.innerHTML.includes('data-act="p-reset-pw"') && rootEl.innerHTML.includes('data-act="p-copy-client"'), '');
+    check('password-reset fires admin-reset-password', await clickAct('p-reset-pw', 'p1') && posts.some(x => x.action === 'admin-reset-password' && x.body.contractorId === 'p1'), posts);
+    check('copy client link fires', await clickAct('p-copy-client', 'p1'), '');
+    check('copy invite link fires', await clickAct('p-copy-invite', 'p1'), '');
+    check('pause fires set-status paused', await clickAct('p-pause', 'p1') && posts.some(x => x.action === 'set-status' && x.body.contractorId === 'p1' && x.body.status === 'paused') && rootEl.innerHTML.includes('data-act="p-resume"'), posts);
+    check('resume restores the active partner', await clickAct('p-resume', 'p1') && posts.some(x => x.action === 'set-status' && x.body.contractorId === 'p1' && x.body.status === 'active'), posts);
+    /* Fees tab — read-only by design: no action buttons. */
+    {
+      const feesOk = await clickAct('tab', 'fees');
+      const acts = globalThis.document.querySelectorAll('[data-act]').map(e => e.attrs['data-act']);
+      check('fees tab renders with no action buttons (tabs + sign out only)', feesOk && acts.every(a => a === 'tab' || a === 'signout'), acts);
+    }
+    check('overview tab renders again', await clickAct('tab', 'overview') && rootEl.innerHTML.includes('data-act="r-view"'), '');
     globalThis.document.querySelectorAll('[data-act]').forEach(e => renderedActs.add(e.attrs['data-act']));
     const missing = [...renderedActs].filter(a => !src.includes("act === '" + a + "'"));
     check('every RENDERED data-act has a dispatch branch (' + [...renderedActs].join(', ') + ')', missing.length === 0, missing);
