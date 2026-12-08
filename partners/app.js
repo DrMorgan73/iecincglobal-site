@@ -47,6 +47,12 @@
       admin_credit: 'Credit to partner', admin_dismiss: 'Dismiss', admin_download: 'Download',
       admin_fees_outstanding: 'Fees outstanding (all partners)', admin_fee_earned: 'Earned', admin_fee_outstanding: 'Outstanding', admin_fee_paid: 'Paid',
       admin_done: 'Done — saved.', admin_done_invite: 'Invitation email sent.', admin_done_link: 'Activation link minted — copy it below.', admin_done_reset: 'Password-reset link emailed.', admin_done_deleted: 'Partner deleted.', admin_delete_confirm: 'Delete this partner record? This cannot be undone.',
+      admin_register_partner: 'Register partner', admin_register_hint: 'One step: the partner is registered and the invitation is emailed from info@iecincglobal.com in the same click.',
+      admin_register_submit: 'Register partner & send invitation', admin_register_cancel: 'Cancel',
+      admin_reg_name: 'Partner name', admin_reg_company: 'Company', admin_reg_email: 'Email', admin_reg_phone: 'Phone', admin_reg_type: 'Partner type',
+      admin_reg_street: 'Business street address', admin_reg_city: 'City', admin_reg_state: 'State', admin_reg_zip: 'ZIP', admin_reg_website: 'Website',
+      admin_reg_heard: 'How did they hear about IEC?', admin_reg_notes: 'Notes for the office',
+      admin_done_registered: 'Partner registered — invitation email sent.', admin_registered_no_email: 'Partner registered, but the invitation email failed — use Send invitation email on the record to retry.',
       admin_action_failed: 'That action did not go through',
       welcome: 'Welcome', status: 'Status',
       agreement: 'Referral Agreement', nda: 'NDA', signed: 'signed', pending: 'pending',
@@ -271,6 +277,12 @@
       admin_credit: 'Acreditar al socio', admin_dismiss: 'Descartar', admin_download: 'Descargar',
       admin_fees_outstanding: 'Comisiones pendientes (todos los socios)', admin_fee_earned: 'Generadas', admin_fee_outstanding: 'Pendientes', admin_fee_paid: 'Pagadas',
       admin_done: 'Hecho — guardado.', admin_done_invite: 'Correo de invitación enviado.', admin_done_link: 'Enlace de activación creado — cópielo abajo.', admin_done_reset: 'Enlace de restablecimiento enviado.', admin_done_deleted: 'Socio eliminado.', admin_delete_confirm: '¿Eliminar este registro de socio? Esto no se puede deshacer.',
+      admin_register_partner: 'Registrar socio', admin_register_hint: 'En un paso: el socio queda registrado y la invitación se envía desde info@iecincglobal.com en el mismo clic.',
+      admin_register_submit: 'Registrar socio y enviar invitación', admin_register_cancel: 'Cancelar',
+      admin_reg_name: 'Nombre del socio', admin_reg_company: 'Empresa', admin_reg_email: 'Correo', admin_reg_phone: 'Teléfono', admin_reg_type: 'Tipo de socio',
+      admin_reg_street: 'Dirección comercial', admin_reg_city: 'Ciudad', admin_reg_state: 'Estado', admin_reg_zip: 'Código postal', admin_reg_website: 'Sitio web',
+      admin_reg_heard: '¿Cómo supo de IEC?', admin_reg_notes: 'Notas para la oficina',
+      admin_done_registered: 'Socio registrado — correo de invitación enviado.', admin_registered_no_email: 'Socio registrado, pero el correo de invitación falló — use Enviar correo de invitación en el registro para reintentarlo.',
       admin_action_failed: 'Esa acción no se completó',
       welcome: 'Bienvenido', status: 'Estado',
       agreement: 'Acuerdo de Referidos', nda: 'NDA', signed: 'firmado', pending: 'pendiente',
@@ -986,9 +998,38 @@
             '<td>' + fmtMoney(ft2.earned || 0) + ' / ' + fmtMoney(ft2.paid || 0) + '</td>' +
             '<td>' + fmtDate(p.createdAt) + '</td><td>' + abtn('p-view', p.id, t('admin_view')) + '</td></tr>';
         }).join('');
-        body = partners.length
+        /* Register Partner (admin-only, Dec 8, 2026): the button
+           and form live ONLY in this admin view — never in the
+           partner-facing portal, never on a public page. The form
+           mirrors the public signup fields exactly (same record
+           shape, no invented fields); the submit posts to the
+           admin-gated admin-register-partner endpoint, which
+           creates the invited record and sends the invitation in
+           the same click, the Desk's one step. */
+        var regForm = '';
+        if (state.adminRegister) {
+          var regTypeOpts = ['Data network introductions', 'Clinical services', 'Consulting', 'Business services', 'Other']
+            .map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('');
+          regForm = '<div class="pp-card"><h2 class="pp-h2">' + esc(t('admin_register_partner')) + '</h2>' +
+            '<p class="pp-p">' + esc(t('admin_register_hint')) + '</p><div class="pp-form-grid">' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_name')) + '</label><input class="pp-input" id="pp-reg-name" required></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_company')) + '</label><input class="pp-input" id="pp-reg-company" required></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_email')) + '</label><input class="pp-input" id="pp-reg-email" type="email" required></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_phone')) + '</label><input class="pp-input" id="pp-reg-phone"></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_type')) + '</label><select class="pp-input" id="pp-reg-type">' + regTypeOpts + '</select></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_street')) + '</label><input class="pp-input" id="pp-reg-street"></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_city')) + '</label><input class="pp-input" id="pp-reg-city"></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_state')) + '</label><input class="pp-input" id="pp-reg-state"></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_zip')) + '</label><input class="pp-input" id="pp-reg-zip"></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_website')) + '</label><input class="pp-input" id="pp-reg-website"></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_heard')) + '</label><input class="pp-input" id="pp-reg-heard"></div>' +
+            '</div><div><label class="pp-label">' + esc(t('admin_reg_notes')) + '</label><textarea class="pp-input" id="pp-reg-notes" rows="3"></textarea></div>' +
+            '<div class="pp-actions">' + abtn('p-register-submit', null, t('admin_register_submit')) + ' ' + abtn('p-register-cancel', null, t('admin_register_cancel'), 'pp-btn-ghost') + '</div></div>';
+        }
+        body = '<div class="pp-actions">' + abtn('p-register', null, t('admin_register_partner')) + '</div>' + regForm +
+          (partners.length
           ? '<div class="pp-card pp-card-table"><table class="pp-table"><thead><tr><th>' + esc(t('admin_col_partner')) + '</th><th>' + esc(t('status')) + '</th><th>' + esc(t('admin_col_signin')) + '</th><th>' + esc(t('admin_col_clients')) + '</th><th>' + esc(t('admin_col_fees')) + '</th><th>' + esc(t('col_date')) + '</th><th></th></tr></thead><tbody>' + partnerRows + '</tbody></table></div>'
-          : '<div class="pp-card"><p class="pp-sub">' + esc(t('admin_no_partners')) + '</p></div>';
+          : '<div class="pp-card"><p class="pp-sub">' + esc(t('admin_no_partners')) + '</p></div>');
       }
     }
 
@@ -1094,8 +1135,8 @@
     }
   }
 
-  function adminRefresh(msg) {
-    state.adminMsg = msg || null; state.adminErr = null;
+  function adminRefresh(msg, err) {
+    state.adminMsg = msg || null; state.adminErr = err || null;
     api({ action: 'admin-overview' }, 'GET').then(function (res) {
       if (res.status === 200 && res.body && res.body.ok) { state.admin = res.body; renderAdminView(); }
     }).catch(function () { renderAdminView(); });
@@ -1124,9 +1165,9 @@
         var partner = partners.filter(function (x) { return x.id === id; })[0];
         var referral = referrals.filter(function (x) { return x.id === id; })[0];
         if (act === 'signout') { api({ action: 'logout' }).then(function () { location.hash = ''; location.reload(); }); return; }
-        if (act === 'tab') { state.adminTab = id; state.adminPartnerId = null; state.adminReferralId = null; state.adminLink = null; renderAdminView(); return; }
+        if (act === 'tab') { state.adminTab = id; state.adminPartnerId = null; state.adminReferralId = null; state.adminLink = null; state.adminRegister = null; renderAdminView(); return; }
         if (act === 'p-view') { state.adminPartnerId = id; state.adminLink = null; renderAdminView(); return; }
-        if (act === 'p-back') { state.adminPartnerId = null; state.adminLink = null; renderAdminView(); return; }
+        if (act === 'p-back') { state.adminPartnerId = null; state.adminLink = null; state.adminRegister = null; renderAdminView(); return; }
         if (act === 'r-view') { state.adminReferralId = id; renderAdminView(); return; }
         if (act === 'r-back') { state.adminReferralId = null; renderAdminView(); return; }
         if (act === 'copy-admin-link') { copyText(state.adminLink, t('link_copied')); return; }
@@ -1150,6 +1191,25 @@
         if (act === 'p-delete') {
           if (!window.confirm(t('admin_delete_confirm'))) return;
           adminPost('admin-delete-contractor', { contractorId: id, confirm: true }, t('admin_done_deleted'));
+          return;
+        }
+        if (act === 'p-register') { state.adminRegister = true; renderAdminView(); return; }
+        if (act === 'p-register-cancel') { state.adminRegister = false; renderAdminView(); return; }
+        if (act === 'p-register-submit') {
+          var val = function (fid) { var el = document.getElementById(fid); return el ? el.value : ''; };
+          api({
+            action: 'admin-register-partner',
+            name: val('pp-reg-name'), company: val('pp-reg-company'), email: val('pp-reg-email'),
+            phone: val('pp-reg-phone'), contractorType: val('pp-reg-type'),
+            street: val('pp-reg-street'), city: val('pp-reg-city'), state: val('pp-reg-state'), zip: val('pp-reg-zip'),
+            website: val('pp-reg-website'), heardAbout: val('pp-reg-heard'), notes: val('pp-reg-notes')
+          }).then(function (res) {
+            if (res.status === 200 && res.body && res.body.ok) {
+              state.adminRegister = false;
+              if (res.body.emailed) adminRefresh(t('admin_done_registered'));
+              else adminRefresh(null, t('admin_registered_no_email'));
+            } else adminFail(res);
+          }).catch(function () { adminFail(null); });
           return;
         }
         if (act === 'p-reactivate') {

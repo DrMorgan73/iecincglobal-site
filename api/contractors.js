@@ -2889,6 +2889,81 @@ export default async function handler(req, res) {
     return json(res, { ok: true, deleted: { id: target.id, email: target.email, company: target.company || '', name: target.name || '' } });
   }
 
+  /* ---- admin: register a partner from the portal admin
+     dashboard (Dec 8, 2026 — DrMorgan's order: "Build the
+     Register Partner button", admin-only, "only for me"). The
+     Desk's register form in one server-side step: create the
+     record in exactly the state an office invite creates —
+     status invited, agreement + NDA pending, source
+     'office-invite' (the existing office value; the Desk renders
+     it 'Office invite') — with the full signup profile fields,
+     then send the invitation through the SAME path as
+     send-invitation (minted token, Resend from
+     info@iecincglobal.com). Guards: the global admin gate above
+     (Desk session OR portal admin session — a partner session or
+     an unauthenticated caller never reaches here); duplicate
+     email is refused 409 already_registered, the same answer the
+     public signup gives. If the send fails, the record still
+     stands and the response says so (emailed: false) — the
+     office re-sends with Send invitation email on the row, the
+     Desk's fallback; the token hash and invitation provenance
+     are recorded ONLY when the send succeeds, the
+     send-invitation discipline. ---- */
+  if (req.method === 'POST' && action === 'admin-register-partner') {
+    const body = await readBody(req);
+    const name = str(body.name, 120);
+    const email = str(body.email, 120).toLowerCase();
+    const company = str(body.company, 160);
+    const contractorType = str(body.contractorType, 60);
+    if (!name || !emailOk(email) || !company || !CONTRACTOR_TYPES.includes(contractorType)) {
+      return json(res, { ok: false, error: 'invalid_fields' }, 400);
+    }
+    const profile = {
+      name, company, email, contractorType,
+      phone: str(body.phone, 40),
+      addressStreet: str(body.street, 200),
+      addressCity: str(body.city, 120),
+      addressState: str(body.state, 80),
+      addressZip: str(body.zip, 20),
+      website: str(body.website, 300),
+      heardAbout: str(body.heardAbout, 500),
+      notes: str(body.notes, 2000)
+    };
+    const existing = await readContractorByEmail(email);
+    if (existing) {
+      return json(res, {
+        ok: false, error: 'already_registered',
+        message: 'This email is already registered with the IEC partner program.'
+      }, 409);
+    }
+    const id = crypto.randomUUID();
+    await createContractor({
+      id, email, name, company, activationTokenHash: '',
+      source: 'office-invite', ...profile
+    });
+    const token = mintActivationToken(id);
+    if (!token) {
+      return json(res, { ok: true, emailed: false, error: 'not_configured', contractorId: id, name, email, company });
+    }
+    const activationUrl = activationUrlFor(token);
+    const fresh = await readContractorById(id);
+    const mail = await sendInvitationEmail(fresh || { id, name, company, email }, activationUrl);
+    if (!mail.sent) {
+      return json(res, { ok: true, emailed: false, error: mail.reason, contractorId: id, name, email, company });
+    }
+    const invitationSentAt = new Date().toISOString();
+    await updateContractor(id, {
+      activationTokenHash: hashToken(token),
+      invitationSentAt, invitationFrom: INVITE_FROM_ADDRESS
+    });
+    return json(res, {
+      ok: true, emailed: true,
+      contractorId: id, name, email, company,
+      from: INVITE_FROM_ADDRESS, invitationFrom: INVITE_FROM_ADDRESS,
+      invitationSentAt, activationUrl
+    });
+  }
+
   /* ---- admin: CNDA Schedule B Entry 1 restatement (Section
      5.3) — record a delivery or an objection for one partner.
      Recording a delivery computes the effective date
