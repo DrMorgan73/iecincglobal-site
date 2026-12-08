@@ -272,6 +272,26 @@ console.log('referral actions — pipeline step, fee step, approved amount');
   check('fee state persists', ref.status === 'fee_paid' && ref.feeAmount === 3000, ref);
 }
 
+/* ================= revoked partners do not count in the office rollup ================= */
+console.log('revoked partner fees + referrals — excluded from the admin-overview rollup, record untouched');
+{
+  // Partner P is active with a fee_paid referral ($3,000). Baseline: the rollup counts it.
+  let r = await call('GET', 'admin-overview', { cookie: S });
+  let row = (r.payload.contractors || []).find(c => c.id === partnerId);
+  check('active partner with a closed fee counts in the rollup ($3,000 earned / $3,000 paid)', r.statusCode === 200 && !!row && row.feeTotals.earned === 3000 && row.feeTotals.paid === 3000, row && row.feeTotals);
+  check('overview referral count counts the active partner referral (1 of 1)', r.statusCode === 200 && r.payload.overviewReferralCount === 1 && (r.payload.referrals || []).length === 1, { count: r.payload.overviewReferralCount, total: (r.payload.referrals || []).length });
+  r = await call('POST', 'set-status', { cookie: S, body: { contractorId: partnerId, status: 'revoked' } });
+  check('revoke partner P -> 200', r.statusCode === 200 && r.payload.status === 'revoked', r.payload);
+  r = await call('GET', 'admin-overview', { cookie: S });
+  row = (r.payload.contractors || []).find(c => c.id === partnerId);
+  check('revoked partner contributes $0 to the rollup', r.statusCode === 200 && !!row && row.feeTotals.earned === 0 && row.feeTotals.paid === 0, row && row.feeTotals);
+  check('overview referral count excludes the revoked partner referral (0 of 1)', r.statusCode === 200 && r.payload.overviewReferralCount === 0 && (r.payload.referrals || []).length === 1, { count: r.payload.overviewReferralCount, total: (r.payload.referrals || []).length });
+  check('the revoked referral stays in the payload (detail + CSV intact)', (r.payload.referrals || []).some(x => x.id === refId), (r.payload.referrals || []).map(x => x.id));
+  const ref = await storeMod.readReferral(refId);
+  check('the fee stays recorded on the referral itself ($3,000, fee_paid)', ref.feeAmount === 3000 && ref.status === 'fee_paid', ref);
+  await storeMod.updateContractor(partnerId, { status: 'active' });
+}
+
 /* ================= holds ================= */
 console.log('link holds — credit and dismiss');
 {
@@ -351,9 +371,10 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
   const partnerRevoked = { id: 'p3', name: 'Revoked R', company: 'R LLC', email: 'r@x.test', phone: '', status: 'revoked', ndaStatus: 'signed', agreementStatus: 'signed', agreementSignedAt: '2026-11-06T00:00:00.000Z', username: 'Revoked.R', credentialsSet: true, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-04T00:00:00.000Z', clientLink: '', inviteLink: '' };
   const partnerInvited = { id: 'p4', name: 'Invited I', company: 'I LLC', email: 'i@x.test', phone: '', status: 'invited', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: '', credentialsSet: false, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-07T00:00:00.000Z', clientLink: '', inviteLink: 'https://partners.iecincglobal.com/join/CODE4' };
   const refRow = { id: 'r1', contractorId: 'p1', businessName: 'Client Biz', ownerName: 'Olive Owner', ownerEmail: 'olive@biz.test', pipelineStatus: 'added', status: 'registered', feeAmount: null, approvedAmount: null, createdAt: '2026-11-02T00:00:00.000Z' };
+  const refRowRevoked = { id: 'r2', contractorId: 'p3', businessName: 'Revoked Client', ownerName: 'Rex Revoked', ownerEmail: 'rex@revoked.test', pipelineStatus: 'added', status: 'registered', feeAmount: null, approvedAmount: null, createdAt: '2026-11-03T00:00:00.000Z' };
   const hold1 = { id: 'h1', contractorId: 'p1', businessName: 'Held Biz LLC', ownerName: 'Hank Held', ownerEmail: 'hank@heldbiz.test' };
   const hold2 = { id: 'h2', contractorId: 'p1', businessName: 'Dismiss Biz LLC', ownerName: 'Dee Miss', ownerEmail: 'dee@dismiss.test' };
-  const overview = () => ({ ok: true, contractors: [JSON.parse(JSON.stringify(partnerRow)), JSON.parse(JSON.stringify(partnerPaused)), JSON.parse(JSON.stringify(partnerRevoked)), JSON.parse(JSON.stringify(partnerInvited))], referrals: [JSON.parse(JSON.stringify(refRow))], claims: [], linkHolds: [JSON.parse(JSON.stringify(hold1)), JSON.parse(JSON.stringify(hold2))], pipeline: PIPELINE });
+  const overview = () => ({ ok: true, contractors: [JSON.parse(JSON.stringify(partnerRow)), JSON.parse(JSON.stringify(partnerPaused)), JSON.parse(JSON.stringify(partnerRevoked)), JSON.parse(JSON.stringify(partnerInvited))], referrals: [JSON.parse(JSON.stringify(refRow)), JSON.parse(JSON.stringify(refRowRevoked))], overviewReferralCount: 1, claims: [], linkHolds: [JSON.parse(JSON.stringify(hold1)), JSON.parse(JSON.stringify(hold2))], pipeline: PIPELINE });
   const posts = [];
   let liveOverview = overview();
   const fetchStub = async (url, opts = {}) => {
@@ -438,6 +459,7 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     await sleep(50);
     globalThis.document.querySelectorAll('[data-act]').forEach(e => renderedActs.add(e.attrs['data-act']));
     check('overview renders with tab nav + referral view buttons', rootEl.innerHTML.includes('data-act="tab"') && rootEl.innerHTML.includes('data-act="r-view"'), rootEl.innerHTML.slice(0, 200));
+    check('overview referrals stat counts only in-program partners (1, not 2)', rootEl.innerHTML.includes('<div class="pp-stat-label">Referrals</div><div class="pp-stat-value">1</div>'), rootEl.innerHTML.slice(0, 800));
     check('tab click -> partners section renders', await clickAct('tab', 'partners') && rootEl.innerHTML.includes('data-act="p-view"'), '');
     check('partner view click -> detail renders its action buttons', await clickAct('p-view', 'p1') && rootEl.innerHTML.includes('data-act="p-set-nda"') && rootEl.innerHTML.includes('data-act="p-send-invite"') && rootEl.innerHTML.includes('data-act="p-copy-client"'), '');
     check('Mark NDA button fires the real set-nda POST for p1', await clickAct('p-set-nda', 'p1') && posts.some(x => x.action === 'set-nda' && x.body.contractorId === 'p1'), posts);

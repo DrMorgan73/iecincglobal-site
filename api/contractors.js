@@ -1273,15 +1273,28 @@ async function buildAdminListPayload() {
     }
   } catch { cndaByReferral = {}; cndaByHold = {}; }
   const partners = contractors.filter(c => !isAdminAccount(c));
+  const revokedIds = new Set(partners.filter(c => c.status === 'revoked').map(c => c.id));
   const withTotals = partners.map(c => ({
     ...c,
     clientLink: clientLinkFor(c),
     inviteLink: inviteLinkFor(c),
-    feeTotals: feeTotals((referrals || []).filter(r => r.contractorId === c.id))
+    /* Revoked partners are out of the program: the fee stays
+       recorded on the referral itself, but it does not count
+       in the office earnings rollup (portal Overview + Desk
+       row). Keeps the headline real: test money on a revoked
+       test record must not read as IEC earnings. */
+    feeTotals: c.status === 'revoked'
+      ? { earned: 0, paid: 0, outstanding: 0 }
+      : feeTotals((referrals || []).filter(r => r.contractorId === c.id))
   }));
   return {
     ok: true, contractors: withTotals,
     referrals: (referrals || []).map(r => ({ ...r, questionnaireUrl: questionnaireUrl(r.industry), cnda: cndaByReferral[r.id] || null })),
+    /* Office headline: referrals from partners still in the
+       program. A revoked partner's referrals stay in `referrals`
+       above (referral detail, Desk, CSV) — only the Overview
+       count stops counting them. */
+    overviewReferralCount: (referrals || []).filter(r => !revokedIds.has(r.contractorId)).length,
     claims: claims || [],
     linkHolds: holds.map(h => ({ ...h, cnda: cndaByHold[h.id] || null })),
     linkHoldsError,

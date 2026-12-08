@@ -933,7 +933,7 @@
       body = '<div class="pp-stats">' +
         statCard(t('admin_partners'), String(partners.length)) +
         statCard(t('admin_active'), String(activeCount)) +
-        statCard(t('admin_referrals'), String(referrals.length)) +
+        statCard(t('admin_referrals'), String(typeof data.overviewReferralCount === 'number' ? data.overviewReferralCount : referrals.length)) +
         statCard(t('admin_fees_earned'), fmtMoney(feesEarned)) +
         statCard(t('admin_fees_paid'), fmtMoney(feesPaid)) + '</div>' +
         '<div class="pp-card"><h2 class="pp-h2">' + esc(t('admin_recent')) + '</h2>' +
