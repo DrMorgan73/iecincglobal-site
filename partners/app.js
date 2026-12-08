@@ -1234,12 +1234,12 @@
          and navigates to its matching filtered list. */
       var fc = data.overviewForecast || forecastOf(partners, referrals);
       var fcPartnerRows = (fc.byPartner || []).map(function (bp) {
-        return '<tr><td>' + esc(bp.name) + (bp.company ? '<br><span class="pp-muted">' + esc(bp.company) + '</span>' : '') + '</td>' +
-          '<td>' + String(bp.referralCount) + '</td><td>' + fmtMoney(bp.pipelineValue) + '</td><td>' + fmtMoney(bp.projectedFees) + '</td>' +
+        return '<tr><td data-label="' + esc(t('admin_col_partner')) + '">' + esc(bp.name) + (bp.company ? '<br><span class="pp-muted">' + esc(bp.company) + '</span>' : '') + '</td>' +
+          '<td data-label="' + esc(t('fc_referrals')) + '">' + String(bp.referralCount) + '</td><td data-label="' + esc(t('fc_pipeline')) + '">' + fmtMoney(bp.pipelineValue) + '</td><td data-label="' + esc(t('fc_fees')) + '">' + fmtMoney(bp.projectedFees) + '</td>' +
           '<td>' + abtn('p-view', bp.contractorId, t('admin_view')) + '</td></tr>';
       }).join('');
       var fcStageRows = (fc.byStage || []).map(function (bs) {
-        return '<tr><td>' + esc(bs.stage) + '</td><td>' + String(bs.referralCount) + '</td><td>' + fmtMoney(bs.pipelineValue) + '</td><td>' + fmtMoney(bs.projectedFees) + '</td></tr>';
+        return '<tr><td data-label="' + esc(t('admin_col_stage')) + '">' + esc(bs.stage) + '</td><td data-label="' + esc(t('fc_referrals')) + '">' + String(bs.referralCount) + '</td><td data-label="' + esc(t('fc_pipeline')) + '">' + fmtMoney(bs.pipelineValue) + '</td><td data-label="' + esc(t('fc_fees')) + '">' + fmtMoney(bs.projectedFees) + '</td></tr>';
       }).join('');
       body = '<div class="pp-card"><h2 class="pp-h2">' + esc(t('fc_title')) + '</h2>' +
         '<p class="pp-sub">' + esc(t('fc_note')) + '</p>' +
@@ -1249,9 +1249,9 @@
         statCard(t('fc_referrals'), String(fc.referralCount), String(fc.withValue) + ' ' + t('fc_with_value')) +
         '</div>' +
         '<h3 class="pp-h3">' + esc(t('fc_by_partner')) + '</h3>' +
-        (fcPartnerRows ? '<table class="pp-table"><thead><tr><th>' + esc(t('admin_col_partner')) + '</th><th>' + esc(t('fc_referrals')) + '</th><th>' + esc(t('fc_pipeline')) + '</th><th>' + esc(t('fc_fees')) + '</th><th></th></tr></thead><tbody>' + fcPartnerRows + '</tbody></table>' : '<p class="pp-sub">' + esc(t('admin_no_partners')) + '</p>') +
+        (fcPartnerRows ? '<table class="pp-table pp-table-stack"><thead><tr><th>' + esc(t('admin_col_partner')) + '</th><th>' + esc(t('fc_referrals')) + '</th><th>' + esc(t('fc_pipeline')) + '</th><th>' + esc(t('fc_fees')) + '</th><th></th></tr></thead><tbody>' + fcPartnerRows + '</tbody></table>' : '<p class="pp-sub">' + esc(t('admin_no_partners')) + '</p>') +
         '<h3 class="pp-h3">' + esc(t('fc_by_stage')) + '</h3>' +
-        (fcStageRows ? '<table class="pp-table"><thead><tr><th>' + esc(t('admin_col_stage')) + '</th><th>' + esc(t('fc_referrals')) + '</th><th>' + esc(t('fc_pipeline')) + '</th><th>' + esc(t('fc_fees')) + '</th></tr></thead><tbody>' + fcStageRows + '</tbody></table>' : '<p class="pp-sub">' + esc(t('admin_no_referrals')) + '</p>') +
+        (fcStageRows ? '<table class="pp-table pp-table-stack"><thead><tr><th>' + esc(t('admin_col_stage')) + '</th><th>' + esc(t('fc_referrals')) + '</th><th>' + esc(t('fc_pipeline')) + '</th><th>' + esc(t('fc_fees')) + '</th></tr></thead><tbody>' + fcStageRows + '</tbody></table>' : '<p class="pp-sub">' + esc(t('admin_no_referrals')) + '</p>') +
         '</div>' +
         '<div class="pp-stats">' +
         statCard(t('admin_partners'), String(partners.length), null, 'stat', 'partners') +
@@ -1263,9 +1263,9 @@
         statCard(t('ds_in_external'), String(inDsCount), null, 'stat', 'referrals-pushed') +
         statCard(t('ds_awaiting_review'), String(awaitingCount), null, 'stat', 'referrals-awaiting') + '</div>' +
         '<div class="pp-card"><h2 class="pp-h2">' + esc(t('admin_recent')) + '</h2>' +
-        (referrals.length ? '<table class="pp-table"><tbody>' + referrals.slice(0, 8).map(function (r) {
+        (referrals.length ? '<table class="pp-table pp-table-stack"><tbody>' + referrals.slice(0, 8).map(function (r) {
           var p = byPartner[r.contractorId] || {};
-          return '<tr><td>' + esc(r.businessName) + '</td><td>' + esc(p.name || '') + '</td><td>' + esc(r.pipelineStatus || 'added') + '</td><td>' + fmtDate(r.createdAt) + '</td><td>' + abtn('r-view', r.id, t('admin_view')) + '</td></tr>';
+          return '<tr><td data-label="' + esc(t('admin_col_business')) + '">' + esc(r.businessName) + '</td><td data-label="' + esc(t('admin_col_partner')) + '">' + esc(p.name || '') + '</td><td data-label="' + esc(t('admin_col_stage')) + '">' + esc(r.pipelineStatus || 'added') + '</td><td data-label="' + esc(t('col_date')) + '">' + fmtDate(r.createdAt) + '</td><td>' + abtn('r-view', r.id, t('admin_view')) + '</td></tr>';
         }).join('') + '</tbody></table>' : '<p class="pp-sub">' + esc(t('admin_no_referrals')) + '</p>') + '</div>';
     }
 
@@ -1352,14 +1352,14 @@
                 abtn('ds-fail', r.id, t('ds_fail'), 'pp-btn-ghost', 'data-ref-input="pp-ds-ref-' + esc(r.id) + '" data-fail-input="pp-ds-fail-' + esc(r.id) + '"');
             }
           }
-          return '<tr><td>' + esc(r.businessName) + '</td><td>' + esc(r.pipelineStatus || 'added') + '</td><td>' + esc(r.status || 'registered') + '</td>' +
-            '<td>' + esc(t(DS_MIRROR_LABELS[m.state] || 'ds_state_awaiting')) + (bpc ? ' · ' + esc(t('ds_bpc_note')) : '') + '</td>' +
-            '<td>' + (g === null ? '—' : fmtMoney(g)) + '</td><td>' + (g === null ? '—' : fmtMoney(fcFee(g))) + '</td>' +
+          return '<tr><td data-label="' + esc(t('admin_col_business')) + '">' + esc(r.businessName) + '</td><td data-label="' + esc(t('admin_col_stage')) + '">' + esc(r.pipelineStatus || 'added') + '</td><td data-label="' + esc(t('admin_col_fee_status')) + '">' + esc(r.status || 'registered') + '</td>' +
+            '<td data-label="' + esc(t('ds_mirror_state')) + '">' + esc(t(DS_MIRROR_LABELS[m.state] || 'ds_state_awaiting')) + (bpc ? ' · ' + esc(t('ds_bpc_note')) : '') + '</td>' +
+            '<td data-label="' + esc(t('fc_expected')) + '">' + (g === null ? '—' : fmtMoney(g)) + '</td><td data-label="' + esc(t('fc_projected_fee')) + '">' + (g === null ? '—' : fmtMoney(fcFee(g))) + '</td>' +
             '<td>' + acts2 + '</td></tr>';
         }).join('');
         var partnerRefsCard = '<div class="pp-card"><h2 class="pp-h2">' + esc(t('fc_partner_referrals')) + '</h2>' +
           '<p class="pp-sub">' + esc(t('fc_forecast')) + ': ' + fmtMoney(pFc.pipelineValue) + ' · ' + esc(t('fc_fees')) + ': ' + fmtMoney(pFc.projectedFees) + '</p>' +
-          (pRefRows ? '<table class="pp-table"><thead><tr><th>' + esc(t('admin_col_business')) + '</th><th>' + esc(t('admin_col_stage')) + '</th><th>' + esc(t('admin_col_fee_status')) + '</th><th>' + esc(t('ds_mirror_state')) + '</th><th>' + esc(t('fc_expected')) + '</th><th>' + esc(t('fc_projected_fee')) + '</th><th></th></tr></thead><tbody>' + pRefRows + '</tbody></table>' : '<p class="pp-sub">' + esc(t('fc_no_partner_referrals')) + '</p>') + '</div>';
+          (pRefRows ? '<table class="pp-table pp-table-stack"><thead><tr><th>' + esc(t('admin_col_business')) + '</th><th>' + esc(t('admin_col_stage')) + '</th><th>' + esc(t('admin_col_fee_status')) + '</th><th>' + esc(t('ds_mirror_state')) + '</th><th>' + esc(t('fc_expected')) + '</th><th>' + esc(t('fc_projected_fee')) + '</th><th></th></tr></thead><tbody>' + pRefRows + '</tbody></table>' : '<p class="pp-sub">' + esc(t('fc_no_partner_referrals')) + '</p>') + '</div>';
         body = '<p>' + abtn('p-back', null, t('admin_back_partners'), 'pp-btn-ghost') + '</p>' +
           '<div class="pp-card"><h2 class="pp-h2">' + esc(p.name) + '</h2>' +
           '<p class="pp-p">' + esc(p.company || '') + (p.company ? ' · ' : '') + esc(p.email || '') + (p.phone ? ' · ' + esc(p.phone) : '') + '</p>' +
@@ -1390,14 +1390,14 @@
         var pFilterNote = pFilter === 'all' ? '' : '<p class="pp-sub">' + esc(t('fc_filtered')) + ': ' + esc(pFilter === 'active' ? t('admin_active') : t('admin_pending_review')) + ' ' + abtn('clear-filter', null, t('fc_show_all'), 'pp-btn-ghost') + '</p>';
         var partnerRows = shownPartners.map(function (p) {
           var ft2 = p.feeTotals || {};
-          return '<tr><td>' + esc(p.name) + (p.company ? '<br><span class="pp-muted">' + esc(p.company) + '</span>' : '') + '</td>' +
-            '<td>' + esc(p.status) +
+          return '<tr><td data-label="' + esc(t('admin_col_partner')) + '">' + esc(p.name) + (p.company ? '<br><span class="pp-muted">' + esc(p.company) + '</span>' : '') + '</td>' +
+            '<td data-label="' + esc(t('status')) + '">' + esc(p.status) +
             (p.channelReview === 'pending' ? ' · ' + esc(t('admin_review_pending')) : '') +
             (p.channelReview === 'reviewed' ? ' · ' + esc(t('admin_reviewed')) : '') +
-            (p.channelReview === 'pushed' ? ' · ' + esc(t('admin_pushed')) : '') + '</td><td>' + signinState(p) + '</td>' +
-            '<td>' + String(clientCount[p.id] || 0) + '</td>' +
-            '<td>' + fmtMoney(ft2.earned || 0) + ' / ' + fmtMoney(ft2.paid || 0) + '</td>' +
-            '<td>' + fmtDate(p.createdAt) + '</td><td>' + abtn('p-view', p.id, t('admin_view')) + '</td></tr>';
+            (p.channelReview === 'pushed' ? ' · ' + esc(t('admin_pushed')) : '') + '</td><td data-label="' + esc(t('admin_col_signin')) + '">' + signinState(p) + '</td>' +
+            '<td data-label="' + esc(t('admin_col_clients')) + '">' + String(clientCount[p.id] || 0) + '</td>' +
+            '<td data-label="' + esc(t('admin_col_fees')) + '">' + fmtMoney(ft2.earned || 0) + ' / ' + fmtMoney(ft2.paid || 0) + '</td>' +
+            '<td data-label="' + esc(t('col_date')) + '">' + fmtDate(p.createdAt) + '</td><td>' + abtn('p-view', p.id, t('admin_view')) + '</td></tr>';
         }).join('');
         /* Register Partner (admin-only, Dec 8, 2026): the button
            and form live ONLY in this admin view — never in the
@@ -1463,7 +1463,7 @@
         }
         body = '<div class="pp-actions">' + abtn('p-register', null, t('admin_register_partner')) + '</div>' + regForm + pFilterNote +
           (shownPartners.length
-          ? '<div class="pp-card pp-card-table"><table class="pp-table"><thead><tr><th>' + esc(t('admin_col_partner')) + '</th><th>' + esc(t('status')) + '</th><th>' + esc(t('admin_col_signin')) + '</th><th>' + esc(t('admin_col_clients')) + '</th><th>' + esc(t('admin_col_fees')) + '</th><th>' + esc(t('col_date')) + '</th><th></th></tr></thead><tbody>' + partnerRows + '</tbody></table></div>'
+          ? '<div class="pp-card pp-card-table"><table class="pp-table pp-table-stack"><thead><tr><th>' + esc(t('admin_col_partner')) + '</th><th>' + esc(t('status')) + '</th><th>' + esc(t('admin_col_signin')) + '</th><th>' + esc(t('admin_col_clients')) + '</th><th>' + esc(t('admin_col_fees')) + '</th><th>' + esc(t('col_date')) + '</th><th></th></tr></thead><tbody>' + partnerRows + '</tbody></table></div>'
           : '<div class="pp-card"><p class="pp-sub">' + esc(t('admin_no_partners')) + '</p></div>');
       }
     }
@@ -1520,18 +1520,18 @@
         var rFilterNote = rFilter === 'all' ? '' : '<p class="pp-sub">' + esc(t('fc_filtered')) + ': ' + esc(t(DS_MIRROR_LABELS[rFilter] || 'ds_state_awaiting')) + ' ' + abtn('clear-filter', null, t('fc_show_all'), 'pp-btn-ghost') + '</p>';
         var referralRows = shownReferrals.map(function (r) {
           var p = byPartner[r.contractorId] || {};
-          return '<tr><td>' + esc(r.businessName) + '</td><td>' + esc(p.name || '') + (p.company ? ' · ' + esc(p.company) : '') + '</td>' +
-            '<td>' + esc(r.pipelineStatus || 'added') + '</td><td>' + esc(r.status || 'registered') + '</td><td>' + esc(t(DS_MIRROR_LABELS[dsMirrorOf(r).state] || 'ds_state_awaiting')) + '</td>' +
-            '<td>' + fmtMoney(r.feeAmount) + '</td><td>' + fmtDate(r.createdAt) + '</td><td>' + abtn('r-view', r.id, t('admin_view')) + '</td></tr>';
+          return '<tr><td data-label="' + esc(t('admin_col_business')) + '">' + esc(r.businessName) + '</td><td data-label="' + esc(t('admin_col_partner')) + '">' + esc(p.name || '') + (p.company ? ' · ' + esc(p.company) : '') + '</td>' +
+            '<td data-label="' + esc(t('admin_col_stage')) + '">' + esc(r.pipelineStatus || 'added') + '</td><td data-label="' + esc(t('admin_col_fee_status')) + '">' + esc(r.status || 'registered') + '</td><td data-label="' + esc(t('ds_mirror_state')) + '">' + esc(t(DS_MIRROR_LABELS[dsMirrorOf(r).state] || 'ds_state_awaiting')) + '</td>' +
+            '<td data-label="' + esc(t('col_fee')) + '">' + fmtMoney(r.feeAmount) + '</td><td data-label="' + esc(t('col_date')) + '">' + fmtDate(r.createdAt) + '</td><td>' + abtn('r-view', r.id, t('admin_view')) + '</td></tr>';
         }).join('');
         body = rFilterNote + (shownReferrals.length
-          ? '<div class="pp-card pp-card-table"><table class="pp-table"><thead><tr><th>' + esc(t('admin_col_business')) + '</th><th>' + esc(t('admin_col_partner')) + '</th><th>' + esc(t('admin_col_stage')) + '</th><th>' + esc(t('admin_col_fee_status')) + '</th><th>' + esc(t('ds_mirror_state')) + '</th><th>' + esc(t('col_fee')) + '</th><th>' + esc(t('col_date')) + '</th><th></th></tr></thead><tbody>' + referralRows + '</tbody></table></div>'
+          ? '<div class="pp-card pp-card-table"><table class="pp-table pp-table-stack"><thead><tr><th>' + esc(t('admin_col_business')) + '</th><th>' + esc(t('admin_col_partner')) + '</th><th>' + esc(t('admin_col_stage')) + '</th><th>' + esc(t('admin_col_fee_status')) + '</th><th>' + esc(t('ds_mirror_state')) + '</th><th>' + esc(t('col_fee')) + '</th><th>' + esc(t('col_date')) + '</th><th></th></tr></thead><tbody>' + referralRows + '</tbody></table></div>'
           : '<div class="pp-card"><p class="pp-sub">' + esc(t('admin_no_referrals')) + '</p></div>');
         if (holds.length) {
-          body += '<h2 class="pp-h2">' + esc(t('admin_holds')) + '</h2><div class="pp-card pp-card-table"><table class="pp-table"><tbody>' +
+          body += '<h2 class="pp-h2">' + esc(t('admin_holds')) + '</h2><div class="pp-card pp-card-table"><table class="pp-table pp-table-stack"><tbody>' +
             holds.map(function (h) {
               var hp = byPartner[h.contractorId] || {};
-              return '<tr><td>' + esc(h.businessName) + '</td><td>' + esc(hp.name || '') + '</td><td>' + esc(h.ownerEmail || '') + '</td>' +
+              return '<tr><td data-label="' + esc(t('admin_col_business')) + '">' + esc(h.businessName) + '</td><td data-label="' + esc(t('admin_col_partner')) + '">' + esc(hp.name || '') + '</td><td data-label="' + esc(t('su_email')) + '">' + esc(h.ownerEmail || '') + '</td>' +
                 '<td>' + abtn('h-credit', h.id, t('admin_credit')) + ' ' + abtn('h-dismiss', h.id, t('admin_dismiss'), 'pp-btn-ghost') + '</td></tr>';
             }).join('') + '</tbody></table></div>';
         }
@@ -1541,10 +1541,10 @@
     if (tab === 'fees') {
       var feeRows = partners.map(function (p) {
         var ft3 = p.feeTotals || {};
-        return '<tr><td>' + esc(p.name) + '</td><td>' + fmtMoney(ft3.earned || 0) + '</td><td>' + fmtMoney(ft3.outstanding || 0) + '</td><td>' + fmtMoney(ft3.paid || 0) + '</td></tr>';
+        return '<tr><td data-label="' + esc(t('admin_col_partner')) + '">' + esc(p.name) + '</td><td data-label="' + esc(t('admin_fee_earned')) + '">' + fmtMoney(ft3.earned || 0) + '</td><td data-label="' + esc(t('admin_fee_outstanding')) + '">' + fmtMoney(ft3.outstanding || 0) + '</td><td data-label="' + esc(t('admin_fee_paid')) + '">' + fmtMoney(ft3.paid || 0) + '</td></tr>';
       }).join('');
       body = '<div class="pp-stats">' + statCard(t('admin_fees_earned'), fmtMoney(feesEarned)) + statCard(t('admin_fees_paid'), fmtMoney(feesPaid)) + statCard(t('admin_fees_outstanding'), fmtMoney(feesEarned - feesPaid)) + '</div>' +
-        '<div class="pp-card pp-card-table"><table class="pp-table"><thead><tr><th>' + esc(t('admin_col_partner')) + '</th><th>' + esc(t('admin_fee_earned')) + '</th><th>' + esc(t('admin_fee_outstanding')) + '</th><th>' + esc(t('admin_fee_paid')) + '</th></tr></thead><tbody>' + feeRows + '</tbody></table></div>';
+        '<div class="pp-card pp-card-table"><table class="pp-table pp-table-stack"><thead><tr><th>' + esc(t('admin_col_partner')) + '</th><th>' + esc(t('admin_fee_earned')) + '</th><th>' + esc(t('admin_fee_outstanding')) + '</th><th>' + esc(t('admin_fee_paid')) + '</th></tr></thead><tbody>' + feeRows + '</tbody></table></div>';
     }
 
     if (tab === 'materials') {
@@ -1856,16 +1856,16 @@
   function clientStage(c) { return c.pipelineStatus || c.status || 'added'; }
   function viewReferrals(me) {
     var rows = (me.clients || []).map(function (c) {
-      return '<tr class="pp-rowlink" data-id="' + esc(c.id) + '"><td>' + esc(c.businessName) + '</td><td>' + esc(indLabel(c.industry)) + '</td>' +
-        '<td><span class="pp-pill">' + esc(stageLabel(clientStage(c))) + '</span></td>' +
-        '<td>' + esc(c.ownerName || '') + '</td><td>' + esc(fmtDate(c.createdAt)) + '</td>' +
-        '<td>' + (c.amountApproved ? esc(fmtMoney(c.approvedAmount)) : '—') + '</td>' +
-        '<td>' + (c.feeAmount != null ? esc(fmtMoney(c.feeAmount)) : '—') + '</td></tr>';
+      return '<tr class="pp-rowlink" data-id="' + esc(c.id) + '"><td data-label="' + esc(t('col_business')) + '">' + esc(c.businessName) + '</td><td data-label="' + esc(t('col_type')) + '">' + esc(indLabel(c.industry)) + '</td>' +
+        '<td data-label="' + esc(t('col_stage')) + '"><span class="pp-pill">' + esc(stageLabel(clientStage(c))) + '</span></td>' +
+        '<td data-label="' + esc(t('col_contact')) + '">' + esc(c.ownerName || '') + '</td><td data-label="' + esc(t('col_date')) + '">' + esc(fmtDate(c.createdAt)) + '</td>' +
+        '<td data-label="' + esc(t('col_approved')) + '">' + (c.amountApproved ? esc(fmtMoney(c.approvedAmount)) : '—') + '</td>' +
+        '<td data-label="' + esc(t('col_fee')) + '">' + (c.feeAmount != null ? esc(fmtMoney(c.feeAmount)) : '—') + '</td></tr>';
     }).join('');
     var html = '<h1 class="pp-h1">' + esc(t('referrals_title')) + '</h1><p class="pp-sub">' + esc(t('referrals_sub')) + '</p>';
     if (!me.clients || !me.clients.length) html += '<div class="pp-card pp-empty"><p>' + esc(t('no_clients')) + '</p>' +
       (!me.frozen ? '<button class="pp-btn" id="pp-empty-add">' + esc(t('add_client')) + '</button>' : '') + '</div>';
-    else html += '<div class="pp-card pp-card-table"><table class="pp-table"><thead><tr><th>' + esc(t('col_business')) + '</th><th>' + esc(t('col_type')) + '</th><th>' + esc(t('col_stage')) + '</th><th>' + esc(t('col_contact')) + '</th><th>' + esc(t('col_date')) + '</th><th>' + esc(t('col_approved')) + '</th><th>' + esc(t('col_fee')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    else html += '<div class="pp-card pp-card-table"><table class="pp-table pp-table-stack"><thead><tr><th>' + esc(t('col_business')) + '</th><th>' + esc(t('col_type')) + '</th><th>' + esc(t('col_stage')) + '</th><th>' + esc(t('col_contact')) + '</th><th>' + esc(t('col_date')) + '</th><th>' + esc(t('col_approved')) + '</th><th>' + esc(t('col_fee')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
     if (!me.frozen) html += qualificationHtml() + addClientHtml(me);
     setTimeout(function () {
       Array.prototype.forEach.call(document.querySelectorAll('.pp-rowlink'), function (tr) {
@@ -2140,10 +2140,10 @@
   }
   function viewPartners(me) {
     var rows = (me.invitedPartners || []).map(function (p) {
-      return '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.company || '') + '</td><td>' + esc(p.status) + '</td><td>' + esc(fmtDate(p.createdAt)) + '</td></tr>';
+      return '<tr><td data-label="' + esc(t('col_partner')) + '">' + esc(p.name) + '</td><td data-label="' + esc(t('col_company')) + '">' + esc(p.company || '') + '</td><td data-label="' + esc(t('status')) + '">' + esc(p.status) + '</td><td data-label="' + esc(t('col_joined')) + '">' + esc(fmtDate(p.createdAt)) + '</td></tr>';
     }).join('');
     var table = rows
-      ? '<div class="pp-card pp-card-table"><table class="pp-table"><thead><tr><th>' + esc(t('col_partner')) + '</th><th>' + esc(t('col_company')) + '</th><th>' + esc(t('status')) + '</th><th>' + esc(t('col_joined')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+      ? '<div class="pp-card pp-card-table"><table class="pp-table pp-table-stack"><thead><tr><th>' + esc(t('col_partner')) + '</th><th>' + esc(t('col_company')) + '</th><th>' + esc(t('status')) + '</th><th>' + esc(t('col_joined')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
       : '<div class="pp-card"><p class="pp-p">' + esc(t('no_invited')) + '</p></div>';
     return '<h1 class="pp-h1">' + esc(t('partners_title')) + '</h1><p class="pp-sub">' + esc(t('partners_sub')) + '</p>' +
       '<div class="pp-card"><h2 class="pp-h2">' + esc(t('your_invite_link')) + '</h2>' +

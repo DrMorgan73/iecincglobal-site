@@ -18,6 +18,7 @@ body{font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--bod
 a{color:var(--navy)}
 button{font:inherit}
 code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;word-break:break-all}
+img{max-width:100%;height:auto}
 
 /* ---------- app shell ---------- */
 .pp-app{display:flex;min-height:100vh}
@@ -226,8 +227,12 @@ textarea.pp-input{min-height:0}
 @media (max-width:900px){
   .pp-app{flex-direction:column}
   .pp-side{width:100%;flex:none;height:auto;position:static}
-  .pp-nav{display:flex;flex-wrap:wrap;gap:4px}
-  .pp-nav a{margin:0}
+  /* The tab nav becomes one swipeable row instead of a tall stack
+     of full-width buttons — the five admin tabs stay one tap away
+     without pushing the content down the page. */
+  .pp-nav{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}
+  .pp-nav a,.pp-nav-item{flex:0 0 auto;width:auto;white-space:nowrap;margin:0}
+  .pp-nav-item{min-height:44px}
   .pp-main{padding:20px 16px 44px}
   .pp-stats{grid-template-columns:1fr 1fr}
   .pp-grid2,.pp-front-grid,.pp-form-grid,.pp-facts,.pp-type-grid{grid-template-columns:1fr}
@@ -241,6 +246,42 @@ textarea.pp-input{min-height:0}
   .pp-linkbox code{min-width:0}
   .pp-steps li{flex-wrap:wrap}
   .pp-steps li .pp-btn,.pp-steps li .pp-btn-small{margin-left:35px}
+  .pp-main{padding:16px 12px 40px}
+  .pp-h1{font-size:22px}
+  .pp-amount{font-size:26px}
+  .pp-stat-value{font-size:24px}
+  .pp-card{padding:16px}
+  /* Small buttons reach a full 44px touch target. */
+  .pp-btn-small{min-height:44px;padding:10px 14px}
+  /* Action rows become a two-column button grid: every control
+     is thumb-sized, and labels + inputs span the full width. */
+  .pp-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .pp-actions .pp-btn{width:100%}
+  .pp-actions .pp-input,.pp-actions .pp-label,.pp-actions>div{grid-column:1 / -1}
+  .pp-checklist li{flex-wrap:wrap}
+}
+
+/* ---------- mobile tables: list tables stack into labelled cards ---------- */
+/* At phone width a 5–8 column table is unreadable even scrolled, so
+   every .pp-table-stack table becomes one card per row: the header
+   row hides and each cell shows its own column label (rendered by
+   app.js as a translated data-label) above its value. Action cells
+   (no data-label) go full width so their buttons and inputs stay
+   tappable. Two-column key/value tables (partner facts, referral
+   facts, channel card, External match card) are NOT stacked — they
+   are already narrow enough to read as a table. Desktop is
+   untouched: this block only applies at or below 640px. */
+@media (max-width:640px){
+  .pp-card-table{padding:2px 0;overflow-x:visible}
+  .pp-table-stack,.pp-table-stack tbody,.pp-table-stack tr,.pp-table-stack td{display:block;width:100%}
+  .pp-table-stack thead{display:none}
+  .pp-table-stack tr{padding:10px 0;border-bottom:2px solid var(--line)}
+  .pp-table-stack tr:last-child{border-bottom:0}
+  .pp-table-stack td{border-bottom:0;padding:5px 16px}
+  .pp-table-stack td[data-label]::before{content:attr(data-label);display:block;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:700}
+  .pp-table-stack td:not([data-label]){padding-top:10px}
+  .pp-table-stack td:not([data-label]) .pp-btn{display:flex;width:100%;margin:3px 0}
+  .pp-table-stack td:not([data-label]) .pp-input{margin:3px 0}
 }
 
 /* Admin dashboard (Nov 23, 2026): tab nav + action rows + materials */

@@ -733,13 +733,26 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
        with the per-partner table below it — and every count card
        is a button that lands on its matching filtered view. */
     check('overview renders the forecast first with the whole-program numbers', rootEl.innerHTML.includes('Forecast') && rootEl.innerHTML.includes('$300,000') && rootEl.innerHTML.includes('$8,000') && rootEl.innerHTML.includes('Forecast by partner') && rootEl.innerHTML.includes('Pipeline by stage'), rootEl.innerHTML.slice(0, 1500));
+    /* Mobile layout (Dec 8, 2026 — DrMorgan's order: make it
+       mobile friendly): list tables carry the stacked-table
+       class and a translated data-label per cell, so at phone
+       width each row becomes a labelled card instead of a wide
+       horizontal scroll; the stylesheet stacks them, turns the
+       tab nav into a swipeable row, and grids the action rows
+       with 44px touch targets. */
+    const css = readFileSync(new URL('../partners/app.css', import.meta.url), 'utf8');
+    check('mobile: stylesheet stacks list tables at phone width with per-cell labels', css.includes('@media (max-width:640px)') && css.includes('.pp-table-stack') && css.includes('td[data-label]::before') && css.includes('content:attr(data-label)'), '');
+    check('mobile: tab nav becomes a swipeable row with 44px targets', css.includes('overflow-x:auto') && css.includes('.pp-nav-item{min-height:44px}'), '');
+    check('mobile: action rows become a two-column button grid with full-width inputs', css.includes('.pp-actions{display:grid') && css.includes('.pp-actions .pp-input'), '');
+    check('mobile: forecast tables stack with labelled cells', rootEl.innerHTML.includes('class="pp-table pp-table-stack"') && rootEl.innerHTML.includes('data-label="Partner"') && rootEl.innerHTML.includes('data-label="Projected pipeline value"'), '');
     check('overview stat cards carry their navigation targets', rootEl.innerHTML.includes('data-act="stat" data-id="referrals-awaiting"') && rootEl.innerHTML.includes('data-act="stat" data-id="referrals-pushed"') && rootEl.innerHTML.includes('data-act="stat" data-id="partners-pending"') && rootEl.innerHTML.includes('data-act="stat" data-id="partners-active"'), '');
     check('stat click awaiting -> referrals tab filtered to awaiting_review', await clickAct('stat', 'referrals-awaiting') && rootEl.innerHTML.includes('Client Biz') && rootEl.innerHTML.includes('data-act="clear-filter"'), '');
     check('clear filter restores the full referrals list', await clickAct('clear-filter') && !rootEl.innerHTML.includes('data-act="clear-filter"') && rootEl.innerHTML.includes('Client Biz') && rootEl.innerHTML.includes('Revoked Client'), '');
-    check('stat click partners-pending -> partners tab filtered to pending review', await clickAct('tab', 'overview') && await clickAct('stat', 'partners-pending') && rootEl.innerHTML.includes('<td>Invited I') && !rootEl.innerHTML.includes('<td>Partner P') && !rootEl.innerHTML.includes('<td>Reviewed R'), '');
-    check('clear filter restores the full partners list', await clickAct('clear-filter') && rootEl.innerHTML.includes('<td>Partner P') && rootEl.innerHTML.includes('<td>Invited I'), '');
-    check('stat click partners-active -> partners tab filtered to active', await clickAct('tab', 'overview') && await clickAct('stat', 'partners-active') && rootEl.innerHTML.includes('<td>Partner P') && !rootEl.innerHTML.includes('<td>Paused Pa') && !rootEl.innerHTML.includes('<td>Revoked R'), '');
+    check('stat click partners-pending -> partners tab filtered to pending review', await clickAct('tab', 'overview') && await clickAct('stat', 'partners-pending') && rootEl.innerHTML.includes('<td data-label="Partner">Invited I') && !rootEl.innerHTML.includes('<td data-label="Partner">Partner P') && !rootEl.innerHTML.includes('<td data-label="Partner">Reviewed R'), '');
+    check('clear filter restores the full partners list', await clickAct('clear-filter') && rootEl.innerHTML.includes('<td data-label="Partner">Partner P') && rootEl.innerHTML.includes('<td data-label="Partner">Invited I'), '');
+    check('stat click partners-active -> partners tab filtered to active', await clickAct('tab', 'overview') && await clickAct('stat', 'partners-active') && rootEl.innerHTML.includes('<td data-label="Partner">Partner P') && !rootEl.innerHTML.includes('<td data-label="Partner">Paused Pa') && !rootEl.innerHTML.includes('<td data-label="Partner">Revoked R'), '');
     check('forecast partner card View opens that partner detail with all his referrals', await clickAct('tab', 'overview') && await clickAct('p-view', 'p1') && rootEl.innerHTML.includes('This partner&#39;s referrals') && rootEl.innerHTML.includes('Client Biz') && rootEl.innerHTML.includes('data-act="ds-review"'), '');
+    check('mobile: partner-detail referral list stacks with labelled cells and keeps its transfer actions', rootEl.innerHTML.includes('data-label="Business"') && rootEl.innerHTML.includes('data-label="Expected value ($)"') && rootEl.innerHTML.includes('data-label="External mirror"') && rootEl.innerHTML.includes('data-act="ds-review"'), '');
     check('back to the partners list', await clickAct('p-back') && rootEl.innerHTML.includes('data-act="p-view"'), '');
     check('tab click -> partners section renders', await clickAct('tab', 'partners') && rootEl.innerHTML.includes('data-act="p-view"'), '');
     check('partner view click -> detail renders its action buttons', await clickAct('p-view', 'p1') && rootEl.innerHTML.includes('data-act="p-set-nda"') && rootEl.innerHTML.includes('data-act="p-send-invite"') && rootEl.innerHTML.includes('data-act="p-copy-client"'), '');
@@ -750,6 +763,7 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     check('material download fires', await clickAct('m-download', 'agreement'), '');
     /* Referral detail — every control on it fires its real POST. */
     check('referrals tab renders the list + holds', await clickAct('tab', 'referrals') && rootEl.innerHTML.includes('data-act="r-view"') && rootEl.innerHTML.includes('data-act="h-credit"'), '');
+    check('mobile: referrals list stacks with labelled cells', rootEl.innerHTML.includes('class="pp-table pp-table-stack"') && rootEl.innerHTML.includes('data-label="External mirror"') && rootEl.innerHTML.includes('data-label="Your fee"'), '');
     check('referral view renders its action buttons', await clickAct('r-view', 'r1') && rootEl.innerHTML.includes('data-act="r-advance-client"') && rootEl.innerHTML.includes('data-act="r-set-amount"') && rootEl.innerHTML.includes('data-act="r-clear-amount"'), '');
     globalThis.document.getElementById('pp-approved-amount').value = '125000';
     check('save amount fires set-approved-amount with the typed figure', await clickAct('r-set-amount', 'r1') && posts.some(x => x.action === 'set-approved-amount' && x.body.referralId === 'r1' && x.body.amount === 125000), posts);
