@@ -39,14 +39,14 @@
       admin_recent: 'Recent referrals', admin_view: 'View', admin_back_partners: '← Back to partners', admin_back_referrals: '← Back to referrals',
       admin_send_invite: 'Send invitation email', admin_mint_link: 'Mint activation link', admin_mark_agreement: 'Mark agreement signed',
       admin_mark_nda: 'Mark NDA signed', admin_reset_pw: 'Email password-reset link', admin_pause: 'Pause', admin_resume: 'Resume',
-      admin_revoke: 'Revoke', admin_reactivate: 'Reactivate', admin_copy_client: 'Copy client link', admin_copy_invite: 'Copy invite link',
+      admin_revoke: 'Revoke', admin_reactivate: 'Reactivate', admin_delete: 'Delete', admin_copy_client: 'Copy client link', admin_copy_invite: 'Copy invite link',
       admin_client_link: 'Client link', admin_invite_link: 'Invite link', admin_evidence: 'Evidence for the next step',
       admin_advance_to: 'Advance to', admin_stage_final: 'Final stage reached.', admin_advance_fee_to: 'Advance fee to',
       admin_owner_gross: 'Owner Gross on the closed license ($)', admin_set_approved: 'Amount approved ($)',
       admin_save_amount: 'Save amount', admin_clear_amount: 'Clear amount', admin_holds: 'Link holds awaiting a ruling',
       admin_credit: 'Credit to partner', admin_dismiss: 'Dismiss', admin_download: 'Download',
       admin_fees_outstanding: 'Fees outstanding (all partners)', admin_fee_earned: 'Earned', admin_fee_outstanding: 'Outstanding', admin_fee_paid: 'Paid',
-      admin_done: 'Done — saved.', admin_done_invite: 'Invitation email sent.', admin_done_link: 'Activation link minted — copy it below.', admin_done_reset: 'Password-reset link emailed.',
+      admin_done: 'Done — saved.', admin_done_invite: 'Invitation email sent.', admin_done_link: 'Activation link minted — copy it below.', admin_done_reset: 'Password-reset link emailed.', admin_done_deleted: 'Partner deleted.', admin_delete_confirm: 'Delete this partner record? This cannot be undone.',
       admin_action_failed: 'That action did not go through',
       welcome: 'Welcome', status: 'Status',
       agreement: 'Referral Agreement', nda: 'NDA', signed: 'signed', pending: 'pending',
@@ -263,14 +263,14 @@
       admin_recent: 'Referidos recientes', admin_view: 'Ver', admin_back_partners: '← Volver a socios', admin_back_referrals: '← Volver a referidos',
       admin_send_invite: 'Enviar correo de invitación', admin_mint_link: 'Crear enlace de activación', admin_mark_agreement: 'Marcar acuerdo firmado',
       admin_mark_nda: 'Marcar NDA firmado', admin_reset_pw: 'Enviar enlace de restablecimiento', admin_pause: 'Pausar', admin_resume: 'Reanudar',
-      admin_revoke: 'Revocar', admin_reactivate: 'Reactivar', admin_copy_client: 'Copiar enlace de cliente', admin_copy_invite: 'Copiar enlace de invitación',
+      admin_revoke: 'Revocar', admin_reactivate: 'Reactivar', admin_delete: 'Eliminar', admin_copy_client: 'Copiar enlace de cliente', admin_copy_invite: 'Copiar enlace de invitación',
       admin_client_link: 'Enlace de cliente', admin_invite_link: 'Enlace de invitación', admin_evidence: 'Evidencia para el siguiente paso',
       admin_advance_to: 'Avanzar a', admin_stage_final: 'Etapa final alcanzada.', admin_advance_fee_to: 'Avanzar comisión a',
       admin_owner_gross: 'Ingreso bruto del propietario en la licencia cerrada ($)', admin_set_approved: 'Monto aprobado ($)',
       admin_save_amount: 'Guardar monto', admin_clear_amount: 'Borrar monto', admin_holds: 'Registros por enlace en espera de decisión',
       admin_credit: 'Acreditar al socio', admin_dismiss: 'Descartar', admin_download: 'Descargar',
       admin_fees_outstanding: 'Comisiones pendientes (todos los socios)', admin_fee_earned: 'Generadas', admin_fee_outstanding: 'Pendientes', admin_fee_paid: 'Pagadas',
-      admin_done: 'Hecho — guardado.', admin_done_invite: 'Correo de invitación enviado.', admin_done_link: 'Enlace de activación creado — cópielo abajo.', admin_done_reset: 'Enlace de restablecimiento enviado.',
+      admin_done: 'Hecho — guardado.', admin_done_invite: 'Correo de invitación enviado.', admin_done_link: 'Enlace de activación creado — cópielo abajo.', admin_done_reset: 'Enlace de restablecimiento enviado.', admin_done_deleted: 'Socio eliminado.', admin_delete_confirm: '¿Eliminar este registro de socio? Esto no se puede deshacer.',
       admin_action_failed: 'Esa acción no se completó',
       welcome: 'Bienvenido', status: 'Estado',
       agreement: 'Acuerdo de Referidos', nda: 'NDA', signed: 'firmado', pending: 'pendiente',
@@ -957,6 +957,7 @@
         if (p.status === 'active') acts += ' ' + abtn('p-pause', p.id, t('admin_pause'), 'pp-btn-ghost') + ' ' + abtn('p-revoke', p.id, t('admin_revoke'), 'pp-btn-ghost');
         if (p.status === 'paused') acts += ' ' + abtn('p-resume', p.id, t('admin_resume')) + ' ' + abtn('p-revoke', p.id, t('admin_revoke'), 'pp-btn-ghost');
         if (p.status === 'revoked') acts += ' ' + abtn('p-reactivate', p.id, t('admin_reactivate'));
+        if (p.status === 'invited' && !p.activatedAt) acts += ' ' + abtn('p-delete', p.id, t('admin_delete'), 'pp-btn-ghost');
         if (p.clientLink) acts += ' ' + abtn('p-copy-client', p.id, t('admin_copy_client'), 'pp-btn-ghost');
         if (p.inviteLink) acts += ' ' + abtn('p-copy-invite', p.id, t('admin_copy_invite'), 'pp-btn-ghost');
         body = '<p>' + abtn('p-back', null, t('admin_back_partners'), 'pp-btn-ghost') + '</p>' +
@@ -1146,6 +1147,11 @@
         if (act === 'p-pause') { adminPost('set-status', { contractorId: id, status: 'paused' }, t('admin_done')); return; }
         if (act === 'p-resume') { adminPost('set-status', { contractorId: id, status: 'active' }, t('admin_done')); return; }
         if (act === 'p-revoke') { adminPost('set-status', { contractorId: id, status: 'revoked' }, t('admin_done')); return; }
+        if (act === 'p-delete') {
+          if (!window.confirm(t('admin_delete_confirm'))) return;
+          adminPost('admin-delete-contractor', { contractorId: id, confirm: true }, t('admin_done_deleted'));
+          return;
+        }
         if (act === 'p-reactivate') {
           var b2 = { action: 'reactivate', contractorId: id };
           api(b2).then(function (res) {
