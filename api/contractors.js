@@ -447,6 +447,16 @@ async function sendSignupNotification(p) {
 /* ------------------------------------------------------------------ */
 
 const INVITE_FROM_ADDRESS = 'info@iecincglobal.com';
+/* DataSupply referral link (Dec 8, 2026 — the mirror design:
+   DataSupply publishes no API, so the only integration surface
+   is the referral link; IEC's code is D0LK2U5V. The link is a
+   public attribution code, not a secret. The office opens it to
+   complete a push after DrMorgan's review; the portal never
+   writes to DataSupply by itself. */
+const DATASUPPLY_REFERRAL_LINK = 'https://datasupply.ai/r/D0LK2U5V';
+/* DataSupply Systems multi-select (verified live Dec 8, 2026 —
+   the eight values DataSupply lists on a referral detail). */
+const DATASUPPLY_SYSTEMS = ['Accounting', 'CRM', 'Email', 'File storage', 'Phone system', 'Support desk', 'Team chat', 'Other'];
 const INVITE_MAIL_FROM = `IEC, Inc. <${INVITE_FROM_ADDRESS}>`;
 const INVITE_SUBJECT = 'Your IEC Partner Portal invitation';
 const INVITE_SIGNATURE_TEXT = [
@@ -1298,6 +1308,11 @@ async function buildAdminListPayload() {
     claims: claims || [],
     linkHolds: holds.map(h => ({ ...h, cnda: cndaByHold[h.id] || null })),
     linkHoldsError,
+    /* DataSupply referral link (public attribution code, not a
+       secret): the office opens it to complete a push after
+       DrMorgan's review. The portal never writes to DataSupply
+       by itself. */
+    channelReferralLink: DATASUPPLY_REFERRAL_LINK,
     pipeline: CLIENT_PIPELINE
   };
 }
@@ -2908,7 +2923,27 @@ export default async function handler(req, res) {
      office re-sends with Send invitation email on the row, the
      Desk's fallback; the token hash and invitation provenance
      are recorded ONLY when the send succeeds, the
-     send-invitation discipline. ---- */
+     send-invitation discipline.
+     DataSupply field match (Dec 8, 2026 — DrMorgan's flow:
+     "whatever is typed in the Admin IEC Partner Portal must
+     match its DataSupply field, field by field"): the form also
+     collects the company's DataSupply detail fields, verified
+     live in his DataSupply portal (BPC + American Green
+     Construction detail views) — Company, Website, Industry,
+     Location, Staff count, Years in business, Systems (the eight
+     DataSupply values), Lead Source / Lead Source Details, Next
+     steps, and Seller contacts (the partner himself is the Main
+     contact; extra contacts ride in sellerContacts). Lifecycle
+     fields DataSupply fills later (Deal amount, Deal stage,
+     DataSupply Rep, DCSA, Manifest) are stored empty at
+     registration. REVIEW GATE: a new record opens with
+     channelReview 'pending' — it awaits DrMorgan's review,
+     and NOTHING pushes to DataSupply on creation or
+     automatically. The push is a separate, explicit step after
+     his review (admin-review-partner, then admin-push-partner),
+     and the push itself is the manual referral-link path —
+     DataSupply publishes no API, so the portal records the
+     office's confirmation, it never writes to DataSupply. ---- */
   if (req.method === 'POST' && action === 'admin-register-partner') {
     const body = await readBody(req);
     const name = str(body.name, 120);
@@ -2918,16 +2953,57 @@ export default async function handler(req, res) {
     if (!name || !emailOk(email) || !company || !CONTRACTOR_TYPES.includes(contractorType)) {
       return json(res, { ok: false, error: 'invalid_fields' }, 400);
     }
+    /* DataSupply profile fields: counts must be non-negative
+       integers when given (blank stays null); Systems must be
+       among the eight verified DataSupply values; extra seller
+       contacts need a name and a valid email when present. */
+    const intOrNull = (v) => {
+      if (v === '' || v === null || v === undefined) return null;
+      const n = Number(v);
+      return Number.isInteger(n) && n >= 0 ? n : NaN;
+    };
+    const staffCount = intOrNull(body.staffCount);
+    const yearsInBusiness = intOrNull(body.yearsInBusiness);
+    if (Number.isNaN(staffCount) || Number.isNaN(yearsInBusiness)) {
+      return json(res, { ok: false, error: 'invalid_fields' }, 400);
+    }
+    const systems = Array.isArray(body.systems) ? [...new Set(body.systems.map(s => String(s)))] : [];
+    if (systems.some(s => !DATASUPPLY_SYSTEMS.includes(s))) {
+      return json(res, { ok: false, error: 'invalid_fields' }, 400);
+    }
+    const sellerContacts = [];
+    if (Array.isArray(body.sellerContacts)) {
+      for (const raw of body.sellerContacts.slice(0, 5)) {
+        if (!raw || typeof raw !== 'object') continue;
+        const cn = str(raw.name, 120);
+        const ct = str(raw.title, 120);
+        const ce = str(raw.email, 120).toLowerCase();
+        const cp = str(raw.phone, 40);
+        if (!cn && !ct && !ce && !cp) continue;
+        if (!cn || !emailOk(ce)) return json(res, { ok: false, error: 'invalid_fields' }, 400);
+        sellerContacts.push({ name: cn, title: ct, email: ce, phone: cp });
+      }
+    }
     const profile = {
       name, company, email, contractorType,
       phone: str(body.phone, 40),
+      signerTitle: str(body.title, 120),
       addressStreet: str(body.street, 200),
       addressCity: str(body.city, 120),
       addressState: str(body.state, 80),
       addressZip: str(body.zip, 20),
       website: str(body.website, 300),
-      heardAbout: str(body.heardAbout, 500),
-      notes: str(body.notes, 2000)
+      notes: str(body.notes, 2000),
+      industry: str(body.industry, 120),
+      location: str(body.location, 120),
+      staffCount, yearsInBusiness,
+      systems: JSON.stringify(systems),
+      sellerContacts: JSON.stringify(sellerContacts),
+      leadSource: str(body.leadSource, 120),
+      leadSourceDetails: str(body.leadSourceDetails, 500),
+      nextSteps: str(body.nextSteps, 2000),
+      channelReview: 'pending',
+      channelActivity: JSON.stringify([{ at: new Date().toISOString(), event: 'registered' }])
     };
     const existing = await readContractorByEmail(email);
     if (existing) {
@@ -2943,13 +3019,13 @@ export default async function handler(req, res) {
     });
     const token = mintActivationToken(id);
     if (!token) {
-      return json(res, { ok: true, emailed: false, error: 'not_configured', contractorId: id, name, email, company });
+      return json(res, { ok: true, emailed: false, error: 'not_configured', contractorId: id, name, email, company, channelReview: 'pending' });
     }
     const activationUrl = activationUrlFor(token);
     const fresh = await readContractorById(id);
     const mail = await sendInvitationEmail(fresh || { id, name, company, email }, activationUrl);
     if (!mail.sent) {
-      return json(res, { ok: true, emailed: false, error: mail.reason, contractorId: id, name, email, company });
+      return json(res, { ok: true, emailed: false, error: mail.reason, contractorId: id, name, email, company, channelReview: 'pending' });
     }
     const invitationSentAt = new Date().toISOString();
     await updateContractor(id, {
@@ -2960,8 +3036,59 @@ export default async function handler(req, res) {
       ok: true, emailed: true,
       contractorId: id, name, email, company,
       from: INVITE_FROM_ADDRESS, invitationFrom: INVITE_FROM_ADDRESS,
-      invitationSentAt, activationUrl
+      invitationSentAt, activationUrl, channelReview: 'pending'
     });
+  }
+
+  /* ---- admin: mark a partner record reviewed for DataSupply
+     (Dec 8, 2026 — the review gate: NOTHING pushes to
+     DataSupply until DrMorgan reviews the filled record. A
+     newly registered record sits at channelReview 'pending';
+     this step moves it to 'reviewed' — the only state from
+     which the push step is offered. Forward-only; a revoked
+     record or an already-reviewed/pushed record is refused.
+     The review itself pushes nothing anywhere. ---- */
+  if (req.method === 'POST' && action === 'admin-review-partner') {
+    const body = await readBody(req);
+    const target = await readContractorById(str(body.contractorId, 64));
+    if (!target) return json(res, { ok: false, error: 'not_found' }, 404);
+    if (isAdminAccount(target)) return json(res, { ok: false, error: 'forbidden' }, 403);
+    if (target.status === 'revoked') return json(res, { ok: false, error: 'refused', message: 'A revoked record cannot be reviewed for DataSupply.' }, 409);
+    if (!['pending', ''].includes(target.channelReview || '')) {
+      return json(res, { ok: false, error: 'invalid_transition', message: 'Only a record awaiting review can be marked reviewed.' }, 409);
+    }
+    const activity = [...(target.channelActivity || []), { at: new Date().toISOString(), event: 'reviewed' }];
+    await updateContractor(target.id, { channelReview: 'reviewed', channelActivity: JSON.stringify(activity) });
+    return json(res, { ok: true, contractorId: target.id, channelReview: 'reviewed' });
+  }
+
+  /* ---- admin: record a push to DataSupply (Dec 8, 2026 — the
+     push step, separate and explicit, only after DrMorgan's
+     review. DataSupply publishes NO API, so this endpoint does
+     NOT write to DataSupply: it records the office's
+     confirmation that the manual push is done — the office
+     opened the referral link, completed the DataSupply
+     registration from the portal's registration pack, and pastes
+     the DataSupply deal link back here as the read-back
+     reference. Requires channelReview 'reviewed' and a
+     non-empty deal reference; forward-only. ---- */
+  if (req.method === 'POST' && action === 'admin-push-partner') {
+    const body = await readBody(req);
+    const target = await readContractorById(str(body.contractorId, 64));
+    if (!target) return json(res, { ok: false, error: 'not_found' }, 404);
+    if (isAdminAccount(target)) return json(res, { ok: false, error: 'forbidden' }, 403);
+    if ((target.channelReview || '') !== 'reviewed') {
+      return json(res, { ok: false, error: 'invalid_transition', message: 'Review the record before pushing to DataSupply.' }, 409);
+    }
+    const ref = str(body.channelRef, 500);
+    if (!ref) return json(res, { ok: false, error: 'invalid_fields' }, 400);
+    const pushedAt = new Date().toISOString();
+    const activity = [...(target.channelActivity || []), { at: pushedAt, event: 'pushed', ref }];
+    await updateContractor(target.id, {
+      channelReview: 'pushed', channelPushedAt: pushedAt, channelRef: ref,
+      channelActivity: JSON.stringify(activity)
+    });
+    return json(res, { ok: true, contractorId: target.id, channelReview: 'pushed', channelPushedAt: pushedAt, channelRef: ref });
   }
 
   /* ---- admin: CNDA Schedule B Entry 1 restatement (Section

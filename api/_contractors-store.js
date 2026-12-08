@@ -197,6 +197,44 @@ async function ensureTables() {
     session_epoch integer NOT NULL DEFAULT 0,
     registration_type text NOT NULL DEFAULT '',
     role text NOT NULL DEFAULT 'partner',
+    /* DataSupply detail fields (Dec 8, 2026 — verified live in
+       DrMorgan's DataSupply portal, BPC + American Green
+       Construction detail views; field list:
+       ~/workspace/your_files/datasupply-referral-fields-2026-12-08.md).
+       The partner record carries the company's DataSupply
+       profile 1:1 so the office types it once in the IEC portal
+       and the push to DataSupply needs no re-typing. Lifecycle
+       fields (deal amount/stage, rep, DCSA, manifest) start
+       empty at registration and fill from the DataSupply
+       read-back after the push. datasupply_review is the review
+       gate: '' for pre-gate records, 'pending' on a new
+       admin registration, 'reviewed' after DrMorgan's review,
+       'pushed' once the office records the DataSupply deal
+       reference. Nothing pushes automatically. */
+    industry text NOT NULL DEFAULT '',
+    location text NOT NULL DEFAULT '',
+    staff_count integer,
+    years_in_business integer,
+    systems text NOT NULL DEFAULT '',
+    seller_contacts text NOT NULL DEFAULT '',
+    lead_source text NOT NULL DEFAULT '',
+    lead_source_details text NOT NULL DEFAULT '',
+    next_steps text NOT NULL DEFAULT '',
+    deal_amount numeric,
+    deal_stage text NOT NULL DEFAULT '',
+    datasupply_rep text NOT NULL DEFAULT '',
+    dcsa_status text NOT NULL DEFAULT '',
+    dcsa_date timestamptz,
+    dcsa_fee numeric,
+    dcsa_legal_name_status text NOT NULL DEFAULT '',
+    dcsa_name_mismatch boolean NOT NULL DEFAULT false,
+    manifest_status text NOT NULL DEFAULT '',
+    manifest_link text NOT NULL DEFAULT '',
+    datasupply_review text NOT NULL DEFAULT '',
+    datasupply_pushed_at timestamptz,
+    datasupply_ref text NOT NULL DEFAULT '',
+    datasupply_activity text NOT NULL DEFAULT '',
+    datasupply_recordings text NOT NULL DEFAULT '',
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now())`);
   await neonQuery(`CREATE TABLE IF NOT EXISTS contractor_referrals (
@@ -370,7 +408,31 @@ async function ensureTables() {
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS faststart_webinar_at timestamptz`,
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS cnda_entry1_restatement_objected boolean NOT NULL DEFAULT false`,
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS cnda_entry1_restatement_effective_at timestamptz`,
-    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS cnda_entry1_restatement_delivered_at timestamptz`
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS cnda_entry1_restatement_delivered_at timestamptz`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS industry text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS location text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS staff_count integer`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS years_in_business integer`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS systems text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS seller_contacts text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS lead_source text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS lead_source_details text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS next_steps text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS deal_amount numeric`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS deal_stage text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS datasupply_rep text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS dcsa_status text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS dcsa_date timestamptz`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS dcsa_fee numeric`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS dcsa_legal_name_status text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS dcsa_name_mismatch boolean NOT NULL DEFAULT false`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS manifest_status text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS manifest_link text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS datasupply_review text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS datasupply_pushed_at timestamptz`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS datasupply_ref text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS datasupply_activity text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS datasupply_recordings text NOT NULL DEFAULT ''`
   ]) {
     await neonQuery(stmt);
   }
@@ -440,7 +502,33 @@ function rowToContractor(r) {
     credentialsSetAt: r.credentials_set_at || null,
     sessionEpoch: r.session_epoch === null || r.session_epoch === undefined ? 0 : Number(r.session_epoch),
     registrationType: r.registration_type || '',
-    role: r.role || 'partner'
+    role: r.role || 'partner',
+    /* DataSupply detail fields (Dec 8, 2026 — verified live).
+       JSON-array columns read back as arrays, never a throw. */
+    industry: r.industry || '',
+    location: r.location || '',
+    staffCount: r.staff_count == null ? null : Number(r.staff_count),
+    yearsInBusiness: r.years_in_business == null ? null : Number(r.years_in_business),
+    systems: parseJsonArray(r.systems),
+    sellerContacts: parseJsonArray(r.seller_contacts),
+    leadSource: r.lead_source || '',
+    leadSourceDetails: r.lead_source_details || '',
+    nextSteps: r.next_steps || '',
+    dealAmount: r.deal_amount == null ? null : Number(r.deal_amount),
+    dealStage: r.deal_stage || '',
+    channelRep: r.datasupply_rep || '',
+    dcsaStatus: r.dcsa_status || '',
+    dcsaDate: r.dcsa_date || null,
+    dcsaFee: r.dcsa_fee == null ? null : Number(r.dcsa_fee),
+    dcsaLegalNameStatus: r.dcsa_legal_name_status || '',
+    dcsaNameMismatch: !!r.dcsa_name_mismatch,
+    manifestStatus: r.manifest_status || '',
+    manifestLink: r.manifest_link || '',
+    channelReview: r.datasupply_review || '',
+    channelPushedAt: r.datasupply_pushed_at || null,
+    channelRef: r.datasupply_ref || '',
+    channelActivity: parseJsonArray(r.datasupply_activity),
+    channelRecordings: parseJsonArray(r.datasupply_recordings)
   };
 }
 
@@ -449,6 +537,16 @@ function parseAnswers(v) {
   if (typeof v === 'object') return v;
   try { const p = JSON.parse(String(v)); return p && typeof p === 'object' ? p : null; }
   catch { return null; }
+}
+
+/* JSON-array columns (systems, seller contacts, the DataSupply
+   activity log, recordings): stored as JSON text, read back as an
+   array — never a throw on a bad value, just []. */
+function parseJsonArray(v) {
+  if (Array.isArray(v)) return v;
+  if (!v) return [];
+  try { const p = JSON.parse(String(v)); return Array.isArray(p) ? p : []; }
+  catch { return []; }
 }
 
 function rowToReferral(r) {
@@ -511,12 +609,24 @@ export async function createContractor(c) {
   await neonQuery(
     `INSERT INTO contractors (id, email, name, company, status, nda_status, activation_token_hash,
        source, phone, address_street, address_city, address_state, address_zip, website, heard_about, notes, contractor_type, invited_by,
-       entity_type_state, signer_title)
-     VALUES ($1, $2, $3, $4, 'invited', 'pending', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+       entity_type_state, signer_title,
+       industry, location, staff_count, years_in_business, systems, seller_contacts, lead_source, lead_source_details, next_steps,
+       deal_amount, deal_stage, datasupply_rep, dcsa_status, dcsa_date, dcsa_fee, dcsa_legal_name_status, dcsa_name_mismatch,
+       manifest_status, manifest_link, datasupply_review, datasupply_pushed_at, datasupply_ref, datasupply_activity, datasupply_recordings)
+     VALUES ($1, $2, $3, $4, 'invited', 'pending', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+       $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43)`,
     [c.id, c.email, c.name, c.company, c.activationTokenHash || '',
      c.source || 'office-invite', c.phone || '', c.addressStreet || '', c.addressCity || '',
      c.addressState || '', c.addressZip || '', c.website || '', c.heardAbout || '', c.notes || '',
-     c.contractorType || '', c.invitedBy || '', c.entityTypeState || '', c.signerTitle || '']);
+     c.contractorType || '', c.invitedBy || '', c.entityTypeState || '', c.signerTitle || '',
+     c.industry || '', c.location || '', c.staffCount == null ? null : c.staffCount,
+     c.yearsInBusiness == null ? null : c.yearsInBusiness,
+     c.systems || '', c.sellerContacts || '', c.leadSource || '', c.leadSourceDetails || '', c.nextSteps || '',
+     c.dealAmount == null ? null : c.dealAmount, c.dealStage || '', c.channelRep || '',
+     c.dcsaStatus || '', c.dcsaDate || null, c.dcsaFee == null ? null : c.dcsaFee,
+     c.dcsaLegalNameStatus || '', c.dcsaNameMismatch || false, c.manifestStatus || '', c.manifestLink || '',
+     c.channelReview || '', c.channelPushedAt || null, c.channelRef || '',
+     c.channelActivity || '', c.channelRecordings || '']);
   return true;
 }
 
@@ -615,7 +725,8 @@ export async function updateContractor(id, patch) {
   await ensureTables();
   const sets = [];
   const params = [];
-  const map = { status: 'status', ndaStatus: 'nda_status', ndaSignedAt: 'nda_signed_at', ndaAcceptedName: 'nda_accepted_name', ndaAcceptedVia: 'nda_accepted_via', ndaVersion: 'nda_version', signingTokenHash: 'signing_token_hash', agreementStatus: 'agreement_status', agreementSignedAt: 'agreement_signed_at', agreementAcceptedName: 'agreement_accepted_name', agreementAcceptedVersion: 'agreement_accepted_version', agreementAcceptedVia: 'agreement_accepted_via', activationTokenHash: 'activation_token_hash', clientCode: 'client_code', inviteCode: 'invite_code', activatedAt: 'activated_at', invitationSentAt: 'invitation_sent_at', invitationFrom: 'invitation_from', payoutMethod: 'payout_method', payoutLast4: 'payout_last4', w9OnFile: 'w9_on_file', w9UploadedAt: 'w9_uploaded_at', taxFormType: 'tax_form_type', phone: 'phone', name: 'name', company: 'company', faststartWebinarAt: 'faststart_webinar_at', addressStreet: 'address_street', addressCity: 'address_city', addressState: 'address_state', addressZip: 'address_zip', entityTypeState: 'entity_type_state', signerTitle: 'signer_title', website: 'website', cndaEntry1RestatementDeliveredAt: 'cnda_entry1_restatement_delivered_at', cndaEntry1RestatementEffectiveAt: 'cnda_entry1_restatement_effective_at', cndaEntry1RestatementObjected: 'cnda_entry1_restatement_objected', username: 'username', usernameNormalized: 'username_normalized', passwordHash: 'password_hash', passwordSalt: 'password_salt', credentialsSetAt: 'credentials_set_at', passwordResetTokenHash: 'password_reset_token_hash', passwordResetExpiresAt: 'password_reset_expires_at', sessionEpoch: 'session_epoch', registrationType: 'registration_type', role: 'role' };
+  const map = { status: 'status', ndaStatus: 'nda_status', ndaSignedAt: 'nda_signed_at', ndaAcceptedName: 'nda_accepted_name', ndaAcceptedVia: 'nda_accepted_via', ndaVersion: 'nda_version', signingTokenHash: 'signing_token_hash', agreementStatus: 'agreement_status', agreementSignedAt: 'agreement_signed_at', agreementAcceptedName: 'agreement_accepted_name', agreementAcceptedVersion: 'agreement_accepted_version', agreementAcceptedVia: 'agreement_accepted_via', activationTokenHash: 'activation_token_hash', clientCode: 'client_code', inviteCode: 'invite_code', activatedAt: 'activated_at', invitationSentAt: 'invitation_sent_at', invitationFrom: 'invitation_from', payoutMethod: 'payout_method', payoutLast4: 'payout_last4', w9OnFile: 'w9_on_file', w9UploadedAt: 'w9_uploaded_at', taxFormType: 'tax_form_type', phone: 'phone', name: 'name', company: 'company', faststartWebinarAt: 'faststart_webinar_at', addressStreet: 'address_street', addressCity: 'address_city', addressState: 'address_state', addressZip: 'address_zip', entityTypeState: 'entity_type_state', signerTitle: 'signer_title', website: 'website', cndaEntry1RestatementDeliveredAt: 'cnda_entry1_restatement_delivered_at', cndaEntry1RestatementEffectiveAt: 'cnda_entry1_restatement_effective_at', cndaEntry1RestatementObjected: 'cnda_entry1_restatement_objected', username: 'username', usernameNormalized: 'username_normalized', passwordHash: 'password_hash', passwordSalt: 'password_salt', credentialsSetAt: 'credentials_set_at', passwordResetTokenHash: 'password_reset_token_hash', passwordResetExpiresAt: 'password_reset_expires_at', sessionEpoch: 'session_epoch', registrationType: 'registration_type', role: 'role',
+    industry: 'industry', location: 'location', staffCount: 'staff_count', yearsInBusiness: 'years_in_business', systems: 'systems', sellerContacts: 'seller_contacts', leadSource: 'lead_source', leadSourceDetails: 'lead_source_details', nextSteps: 'next_steps', dealAmount: 'deal_amount', dealStage: 'deal_stage', channelRep: 'datasupply_rep', dcsaStatus: 'dcsa_status', dcsaDate: 'dcsa_date', dcsaFee: 'dcsa_fee', dcsaLegalNameStatus: 'dcsa_legal_name_status', dcsaNameMismatch: 'dcsa_name_mismatch', manifestStatus: 'manifest_status', manifestLink: 'manifest_link', channelReview: 'datasupply_review', channelPushedAt: 'datasupply_pushed_at', channelRef: 'datasupply_ref', channelActivity: 'datasupply_activity', channelRecordings: 'datasupply_recordings' };
   for (const [k, col] of Object.entries(map)) {
     if (patch[k] !== undefined) { params.push(patch[k]); sets.push(`${col} = $${params.length}`); }
   }

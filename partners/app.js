@@ -51,7 +51,23 @@
       admin_register_submit: 'Register partner & send invitation', admin_register_cancel: 'Cancel',
       admin_reg_name: 'Partner name', admin_reg_company: 'Company', admin_reg_email: 'Email', admin_reg_phone: 'Phone', admin_reg_type: 'Partner type',
       admin_reg_street: 'Business street address', admin_reg_city: 'City', admin_reg_state: 'State', admin_reg_zip: 'ZIP', admin_reg_website: 'Website',
-      admin_reg_heard: 'How did they hear about IEC?', admin_reg_notes: 'Notes for the office',
+      admin_reg_notes: 'Notes for the office',
+      admin_reg_company_t: 'Company — channel fields', admin_reg_contact_t: 'Main contact', admin_reg_ac_t: 'Additional contact',
+      admin_reg_lead_t: 'Lead source', admin_reg_iec_t: 'IEC record',
+      admin_reg_industry: 'Industry', admin_reg_location: 'Location', admin_reg_staff: 'Staff count', admin_reg_years: 'Years in business',
+      admin_reg_systems: 'Systems', admin_reg_next: 'Next steps', admin_reg_title: 'Title',
+      admin_reg_lead: 'Lead source', admin_reg_lead_details: 'Lead source details',
+      admin_reg_ac_name: 'Name', admin_reg_ac_title: 'Title', admin_reg_ac_email: 'Email', admin_reg_ac_phone: 'Phone',
+      admin_review_none: 'Not reviewed', admin_review_pending: 'Awaiting review', admin_reviewed: 'Reviewed — ready to push',
+      admin_pushed: 'Pushed to channel',
+      admin_ds_title: 'Channel', admin_ds_review: 'Channel review', admin_ds_mark_reviewed: 'Mark reviewed',
+      admin_ds_copy_pack: 'Copy channel registration', admin_ds_open_link: 'Open channel referral link',
+      admin_ds_ref_label: 'Channel deal link', admin_ds_record_push: 'Record push to channel',
+      admin_ds_copied: 'Registration copied — paste it into the channel.',
+      admin_ds_ref_hint: 'Paste the deal link from the channel after the manual push.',
+      admin_ds_ref_required: 'Paste the Channel deal link first.',
+      admin_done_reviewed: 'Marked reviewed — ready to push.', admin_done_pushed: 'Push to the channel recorded.',
+      admin_pending_review: 'Pending review',
       admin_done_registered: 'Partner registered — invitation email sent.', admin_registered_no_email: 'Partner registered, but the invitation email failed — use Send invitation email on the record to retry.',
       admin_action_failed: 'That action did not go through',
       welcome: 'Welcome', status: 'Status',
@@ -281,7 +297,23 @@
       admin_register_submit: 'Registrar socio y enviar invitación', admin_register_cancel: 'Cancelar',
       admin_reg_name: 'Nombre del socio', admin_reg_company: 'Empresa', admin_reg_email: 'Correo', admin_reg_phone: 'Teléfono', admin_reg_type: 'Tipo de socio',
       admin_reg_street: 'Dirección comercial', admin_reg_city: 'Ciudad', admin_reg_state: 'Estado', admin_reg_zip: 'Código postal', admin_reg_website: 'Sitio web',
-      admin_reg_heard: '¿Cómo supo de IEC?', admin_reg_notes: 'Notas para la oficina',
+      admin_reg_notes: 'Notas para la oficina',
+      admin_reg_company_t: 'Empresa — campos del canal', admin_reg_contact_t: 'Contacto principal', admin_reg_ac_t: 'Contacto adicional',
+      admin_reg_lead_t: 'Origen del lead', admin_reg_iec_t: 'Registro IEC',
+      admin_reg_industry: 'Industria', admin_reg_location: 'Ubicación', admin_reg_staff: 'Número de empleados', admin_reg_years: 'Años en el negocio',
+      admin_reg_systems: 'Sistemas', admin_reg_next: 'Próximos pasos', admin_reg_title: 'Cargo',
+      admin_reg_lead: 'Origen del lead', admin_reg_lead_details: 'Detalles del origen',
+      admin_reg_ac_name: 'Nombre', admin_reg_ac_title: 'Cargo', admin_reg_ac_email: 'Correo', admin_reg_ac_phone: 'Teléfono',
+      admin_review_none: 'Sin revisar', admin_review_pending: 'En espera de revisión', admin_reviewed: 'Revisado — listo para enviar',
+      admin_pushed: 'Enviado al canal',
+      admin_ds_title: 'Channel', admin_ds_review: 'Revisión del canal', admin_ds_mark_reviewed: 'Marcar revisado',
+      admin_ds_copy_pack: 'Copiar registro del canal', admin_ds_open_link: 'Abrir enlace de referido del canal',
+      admin_ds_ref_label: 'Enlace del deal en el canal', admin_ds_record_push: 'Registrar envío al canal',
+      admin_ds_copied: 'Registro copiado — péguelo en el canal.',
+      admin_ds_ref_hint: 'Pegue el enlace del deal del canal después del envío manual.',
+      admin_ds_ref_required: 'Pegue primero el enlace del deal del canal.',
+      admin_done_reviewed: 'Marcado revisado — listo para enviar.', admin_done_pushed: 'Envío al canal registrado.',
+      admin_pending_review: 'Revisiones pendientes',
       admin_done_registered: 'Socio registrado — correo de invitación enviado.', admin_registered_no_email: 'Socio registrado, pero el correo de invitación falló — use Enviar correo de invitación en el registro para reintentarlo.',
       admin_action_failed: 'Esa acción no se completó',
       welcome: 'Bienvenido', status: 'Estado',
@@ -635,6 +667,66 @@
     if (isNaN(d.getTime())) return String(iso).slice(0, 16).replace('T', ' ');
     return d.toLocaleString(LANG === 'es' ? 'es-US' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   }
+  /* Channel review state (Dec 8, 2026 — the review gate):
+     '' = legacy record, never entered the gate; 'pending' = a
+     newly registered record awaiting DrMorgan's review;
+     'reviewed' = reviewed, ready to push; 'pushed' = the office
+     recorded the manual push and the channel deal reference.
+     "Channel" is the referral channel throughout this file —
+     the file must never name it (partner-facing guard); the
+     mapping lives in api/contractors.js. */
+  function channelReviewLabel(p) {
+    var r = p.channelReview || '';
+    if (r === 'pending') return t('admin_review_pending');
+    if (r === 'reviewed') return t('admin_reviewed');
+    if (r === 'pushed') return t('admin_pushed');
+    return t('admin_review_none');
+  }
+  /* The channel registration pack (Dec 8, 2026): the filled
+     record copied out in the channel's own field labels, so the
+     office pastes it into the channel portal after review —
+     the manual push path, because the channel publishes no API.
+     Lifecycle fields the channel fills later (Deal amount/stage,
+     Rep, DCSA, Manifest) are shown too, so the office sees the
+     whole record at a glance. IEC-only fields (sign-in, client
+     link, invite link, agreement/NDA states, fees) stay out. */
+  function channelPack(p) {
+    function v(x) { return (x === null || x === undefined || x === '') ? '—' : String(x); }
+    function contacts(list) {
+      var arr = Array.isArray(list) ? list : [];
+      if (!arr.length) return '—';
+      return arr.map(function (c) { return [c.name, c.title, c.email, c.phone].filter(Boolean).join(' · '); }).join(' | ');
+    }
+    function activity(list) {
+      var arr = Array.isArray(list) ? list : [];
+      if (!arr.length) return '—';
+      return arr.map(function (a) { return a.event + (a.at ? ' ' + fmtDate(a.at) : '') + (a.ref ? ' (' + a.ref + ')' : ''); }).join(' | ');
+    }
+    var dcsa = [v(p.dcsaStatus), p.dcsaDate ? fmtDate(p.dcsaDate) : '—', p.dcsaFee != null ? fmtMoney(p.dcsaFee) : '—', v(p.dcsaLegalNameStatus), p.dcsaNameMismatch ? 'Name mismatch' : ''].filter(Boolean).join(' · ');
+    var manifest = [v(p.manifestStatus), v(p.manifestLink)].filter(Boolean).join(' · ');
+    return [
+      'Company: ' + v(p.company),
+      'Website: ' + v(p.website),
+      'Industry: ' + v(p.industry),
+      'Location: ' + v(p.location),
+      'Staff count: ' + v(p.staffCount),
+      'Years in business: ' + v(p.yearsInBusiness),
+      'Systems: ' + ((p.systems && p.systems.length) ? p.systems.join(', ') : '—'),
+      'Lead source: ' + v(p.leadSource),
+      'Lead source details: ' + v(p.leadSourceDetails),
+      'Next steps: ' + v(p.nextSteps),
+      'Main contact: ' + [p.name, p.signerTitle, p.email, p.phone].filter(Boolean).join(' · '),
+      'Additional contacts: ' + contacts(p.sellerContacts),
+      'Deal amount: ' + (p.dealAmount != null ? fmtMoney(p.dealAmount) : '—'),
+      'Deal stage: ' + v(p.dealStage),
+      'Channel Rep: ' + v(p.channelRep),
+      'DCSA: ' + dcsa,
+      'Manifest: ' + manifest,
+      'Channel review: ' + channelReviewLabel(p),
+      'Channel deal: ' + v(p.channelRef),
+      'Activity: ' + activity(p.channelActivity)
+    ].join('\n');
+  }
   /* The agreement line the portal shows back to the partner —
      the acceptance of record (version + exact time) when he
      accepted in-portal; the office-recorded line when the
@@ -947,7 +1039,8 @@
         statCard(t('admin_active'), String(activeCount)) +
         statCard(t('admin_referrals'), String(typeof data.overviewReferralCount === 'number' ? data.overviewReferralCount : referrals.length)) +
         statCard(t('admin_fees_earned'), fmtMoney(feesEarned)) +
-        statCard(t('admin_fees_paid'), fmtMoney(feesPaid)) + '</div>' +
+        statCard(t('admin_fees_paid'), fmtMoney(feesPaid)) +
+        statCard(t('admin_pending_review'), String(partners.filter(function (pp) { return pp.channelReview === 'pending'; }).length)) + '</div>' +
         '<div class="pp-card"><h2 class="pp-h2">' + esc(t('admin_recent')) + '</h2>' +
         (referrals.length ? '<table class="pp-table"><tbody>' + referrals.slice(0, 8).map(function (r) {
           var p = byPartner[r.contractorId] || {};
@@ -972,6 +1065,41 @@
         if (p.status === 'invited' && !p.activatedAt) acts += ' ' + abtn('p-delete', p.id, t('admin_delete'), 'pp-btn-ghost');
         if (p.clientLink) acts += ' ' + abtn('p-copy-client', p.id, t('admin_copy_client'), 'pp-btn-ghost');
         if (p.inviteLink) acts += ' ' + abtn('p-copy-invite', p.id, t('admin_copy_invite'), 'pp-btn-ghost');
+        /* Channel card (Dec 8, 2026 — the review gate + the
+           manual push): the filled record in the channel's own
+           field labels; the review action while it awaits
+           review; after review, the copy-pack + referral-link +
+           deal-link + record-push controls. Nothing pushes
+           automatically, ever — the office copies the pack, opens
+           the referral link, completes the channel
+           registration, and records the deal link back here. */
+        var channelRev = p.channelReview || '';
+        var channelRows = [
+          ['Company', p.company], ['Website', p.website], ['Industry', p.industry], ['Location', p.location],
+          ['Staff count', p.staffCount == null ? '—' : String(p.staffCount)],
+          ['Years in business', p.yearsInBusiness == null ? '—' : String(p.yearsInBusiness)],
+          ['Systems', (p.systems && p.systems.length) ? p.systems.join(', ') : '—'],
+          ['Lead source', p.leadSource], ['Lead source details', p.leadSourceDetails], ['Next steps', p.nextSteps],
+          ['Main contact', [p.name, p.signerTitle, p.email, p.phone].filter(Boolean).join(' · ')],
+          ['Additional contacts', (p.sellerContacts && p.sellerContacts.length) ? p.sellerContacts.map(function (c) { return [c.name, c.title, c.email, c.phone].filter(Boolean).join(' · '); }).join(' | ') : '—'],
+          ['Deal amount', p.dealAmount == null ? '—' : fmtMoney(p.dealAmount)],
+          ['Deal stage', p.dealStage], ['Channel Rep', p.channelRep],
+          ['DCSA', [p.dcsaStatus, p.dcsaDate ? fmtDate(p.dcsaDate) : '', p.dcsaFee != null ? fmtMoney(p.dcsaFee) : '', p.dcsaLegalNameStatus, p.dcsaNameMismatch ? 'Name mismatch' : ''].filter(Boolean).join(' · ') || '—'],
+          ['Manifest', [p.manifestStatus, p.manifestLink].filter(Boolean).join(' · ') || '—'],
+          [t('admin_ds_review'), channelReviewLabel(p) + (p.channelPushedAt ? ' · ' + fmtDate(p.channelPushedAt) : '')],
+          ['Channel deal', p.channelRef || '—']
+        ].map(function (r) { return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1] || '—') + '</td></tr>'; }).join('');
+        var channelActs = '';
+        if (channelRev === 'pending' || channelRev === '') channelActs += abtn('p-review', p.id, t('admin_ds_mark_reviewed'));
+        if (channelRev === 'reviewed') {
+          channelActs += abtn('p-copy-ds', p.id, t('admin_ds_copy_pack'), 'pp-btn-ghost');
+          if (data.channelReferralLink) channelActs += ' <a class="pp-btn pp-btn-ghost" href="' + esc(data.channelReferralLink) + '" target="_blank" rel="noopener">' + esc(t('admin_ds_open_link')) + '</a>';
+          channelActs += '<div style="margin-top:10px"><label class="pp-label">' + esc(t('admin_ds_ref_label')) + '</label><input class="pp-input" id="pp-ds-ref"><p class="pp-sub">' + esc(t('admin_ds_ref_hint')) + '</p></div>';
+          channelActs += abtn('p-push', p.id, t('admin_ds_record_push'));
+        }
+        var channelCard = '<div class="pp-card"><h2 class="pp-h2">' + esc(t('admin_ds_title')) + '</h2>' +
+          '<table class="pp-table"><tbody>' + channelRows + '</tbody></table>' +
+          (channelActs ? '<div class="pp-actions">' + channelActs + '</div>' : '') + '</div>';
         body = '<p>' + abtn('p-back', null, t('admin_back_partners'), 'pp-btn-ghost') + '</p>' +
           '<div class="pp-card"><h2 class="pp-h2">' + esc(p.name) + '</h2>' +
           '<p class="pp-p">' + esc(p.company || '') + (p.company ? ' · ' : '') + esc(p.email || '') + (p.phone ? ' · ' + esc(p.phone) : '') + '</p>' +
@@ -988,12 +1116,15 @@
           '</tbody></table>' +
           '<div class="pp-actions">' + acts + '</div>' +
           (state.adminLink ? '<div class="pp-linkbox"><code id="pp-admin-link">' + esc(state.adminLink) + '</code> ' + abtn('copy-admin-link', null, t('copy_link')) + '</div>' : '') +
-          '</div>';
+          '</div>' + channelCard;
       } else {
         var partnerRows = partners.map(function (p) {
           var ft2 = p.feeTotals || {};
           return '<tr><td>' + esc(p.name) + (p.company ? '<br><span class="pp-muted">' + esc(p.company) + '</span>' : '') + '</td>' +
-            '<td>' + esc(p.status) + '</td><td>' + signinState(p) + '</td>' +
+            '<td>' + esc(p.status) +
+            (p.channelReview === 'pending' ? ' · ' + esc(t('admin_review_pending')) : '') +
+            (p.channelReview === 'reviewed' ? ' · ' + esc(t('admin_reviewed')) : '') +
+            (p.channelReview === 'pushed' ? ' · ' + esc(t('admin_pushed')) : '') + '</td><td>' + signinState(p) + '</td>' +
             '<td>' + String(clientCount[p.id] || 0) + '</td>' +
             '<td>' + fmtMoney(ft2.earned || 0) + ' / ' + fmtMoney(ft2.paid || 0) + '</td>' +
             '<td>' + fmtDate(p.createdAt) + '</td><td>' + abtn('p-view', p.id, t('admin_view')) + '</td></tr>';
@@ -1002,27 +1133,61 @@
            and form live ONLY in this admin view — never in the
            partner-facing portal, never on a public page. The form
            mirrors the public signup fields exactly (same record
-           shape, no invented fields); the submit posts to the
-           admin-gated admin-register-partner endpoint, which
-           creates the invited record and sends the invitation in
-           the same click, the Desk's one step. */
+           shape, no invented fields) AND the company's
+           channel detail fields 1:1, verified live Dec 8 in
+           DrMorgan's channel portal (BPC + American Green
+           Construction detail views) — Company, Website,
+           Industry, Location, Staff count, Years in business,
+           Systems (the eight channel values), Lead Source /
+           Lead Source Details, Next steps, Seller contacts (the
+           partner himself is the Main contact; one extra contact
+           here). IEC-only fields stay IEC-only (sign-in, client
+           link, invite link, agreement/NDA states, fees). The
+           submit posts to the admin-gated admin-register-partner
+           endpoint, which creates the invited record and sends
+           the invitation in the same click, the Desk's one step.
+           REVIEW GATE: the new record opens awaiting DrMorgan's
+           review — nothing pushes to the channel on creation or
+           automatically. */
         var regForm = '';
         if (state.adminRegister) {
           var regTypeOpts = ['Data network introductions', 'Clinical services', 'Consulting', 'Business services', 'Other']
             .map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('');
+          var regSystems = ['Accounting', 'CRM', 'Email', 'File storage', 'Phone system', 'Support desk', 'Team chat', 'Other']
+            .map(function (s) { return '<label class="pp-checkline"><input type="checkbox" class="pp-reg-sys" value="' + esc(s) + '"> ' + esc(s) + '</label>'; }).join('');
           regForm = '<div class="pp-card"><h2 class="pp-h2">' + esc(t('admin_register_partner')) + '</h2>' +
-            '<p class="pp-p">' + esc(t('admin_register_hint')) + '</p><div class="pp-form-grid">' +
-            '<div><label class="pp-label">' + esc(t('admin_reg_name')) + '</label><input class="pp-input" id="pp-reg-name" required></div>' +
+            '<p class="pp-p">' + esc(t('admin_register_hint')) + '</p>' +
+            '<h3 class="pp-h3">' + esc(t('admin_reg_company_t')) + '</h3><div class="pp-form-grid">' +
             '<div><label class="pp-label">' + esc(t('admin_reg_company')) + '</label><input class="pp-input" id="pp-reg-company" required></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_website')) + '</label><input class="pp-input" id="pp-reg-website"></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_industry')) + '</label><input class="pp-input" id="pp-reg-industry"></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_location')) + '</label><input class="pp-input" id="pp-reg-location"></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_staff')) + '</label><input class="pp-input" id="pp-reg-staff" type="number" min="0"></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_years')) + '</label><input class="pp-input" id="pp-reg-years" type="number" min="0"></div>' +
+            '</div><div><label class="pp-label">' + esc(t('admin_reg_systems')) + '</label>' + regSystems + '</div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_next')) + '</label><textarea class="pp-input" id="pp-reg-next" rows="2"></textarea></div>' +
+            '<h3 class="pp-h3">' + esc(t('admin_reg_contact_t')) + '</h3><div class="pp-form-grid">' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_name')) + '</label><input class="pp-input" id="pp-reg-name" required></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_title')) + '</label><input class="pp-input" id="pp-reg-title"></div>' +
             '<div><label class="pp-label">' + esc(t('admin_reg_email')) + '</label><input class="pp-input" id="pp-reg-email" type="email" required></div>' +
             '<div><label class="pp-label">' + esc(t('admin_reg_phone')) + '</label><input class="pp-input" id="pp-reg-phone"></div>' +
+            '</div>' +
+            '<h3 class="pp-h3">' + esc(t('admin_reg_ac_t')) + '</h3><div class="pp-form-grid">' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_ac_name')) + '</label><input class="pp-input" id="pp-reg-ac-name"></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_ac_title')) + '</label><input class="pp-input" id="pp-reg-ac-title"></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_ac_email')) + '</label><input class="pp-input" id="pp-reg-ac-email" type="email"></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_ac_phone')) + '</label><input class="pp-input" id="pp-reg-ac-phone"></div>' +
+            '</div>' +
+            '<h3 class="pp-h3">' + esc(t('admin_reg_lead_t')) + '</h3><div class="pp-form-grid">' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_lead')) + '</label><input class="pp-input" id="pp-reg-lead"></div>' +
+            '<div><label class="pp-label">' + esc(t('admin_reg_lead_details')) + '</label><input class="pp-input" id="pp-reg-lead-details"></div>' +
+            '</div>' +
+            '<h3 class="pp-h3">' + esc(t('admin_reg_iec_t')) + '</h3><div class="pp-form-grid">' +
             '<div><label class="pp-label">' + esc(t('admin_reg_type')) + '</label><select class="pp-input" id="pp-reg-type">' + regTypeOpts + '</select></div>' +
             '<div><label class="pp-label">' + esc(t('admin_reg_street')) + '</label><input class="pp-input" id="pp-reg-street"></div>' +
             '<div><label class="pp-label">' + esc(t('admin_reg_city')) + '</label><input class="pp-input" id="pp-reg-city"></div>' +
             '<div><label class="pp-label">' + esc(t('admin_reg_state')) + '</label><input class="pp-input" id="pp-reg-state"></div>' +
             '<div><label class="pp-label">' + esc(t('admin_reg_zip')) + '</label><input class="pp-input" id="pp-reg-zip"></div>' +
-            '<div><label class="pp-label">' + esc(t('admin_reg_website')) + '</label><input class="pp-input" id="pp-reg-website"></div>' +
-            '<div><label class="pp-label">' + esc(t('admin_reg_heard')) + '</label><input class="pp-input" id="pp-reg-heard"></div>' +
             '</div><div><label class="pp-label">' + esc(t('admin_reg_notes')) + '</label><textarea class="pp-input" id="pp-reg-notes" rows="3"></textarea></div>' +
             '<div class="pp-actions">' + abtn('p-register-submit', null, t('admin_register_submit')) + ' ' + abtn('p-register-cancel', null, t('admin_register_cancel'), 'pp-btn-ghost') + '</div></div>';
         }
@@ -1197,18 +1362,48 @@
         if (act === 'p-register-cancel') { state.adminRegister = false; renderAdminView(); return; }
         if (act === 'p-register-submit') {
           var val = function (fid) { var el = document.getElementById(fid); return el ? el.value : ''; };
+          var sysChecked = Array.prototype.slice.call(document.querySelectorAll('.pp-reg-sys:checked')).map(function (c) { return c.value; });
+          var acName = val('pp-reg-ac-name'), acTitle = val('pp-reg-ac-title'), acEmail = val('pp-reg-ac-email'), acPhone = val('pp-reg-ac-phone');
           api({
             action: 'admin-register-partner',
             name: val('pp-reg-name'), company: val('pp-reg-company'), email: val('pp-reg-email'),
-            phone: val('pp-reg-phone'), contractorType: val('pp-reg-type'),
+            phone: val('pp-reg-phone'), title: val('pp-reg-title'), contractorType: val('pp-reg-type'),
             street: val('pp-reg-street'), city: val('pp-reg-city'), state: val('pp-reg-state'), zip: val('pp-reg-zip'),
-            website: val('pp-reg-website'), heardAbout: val('pp-reg-heard'), notes: val('pp-reg-notes')
+            website: val('pp-reg-website'), notes: val('pp-reg-notes'),
+            industry: val('pp-reg-industry'), location: val('pp-reg-location'),
+            staffCount: val('pp-reg-staff'), yearsInBusiness: val('pp-reg-years'),
+            systems: sysChecked,
+            sellerContacts: (acName || acTitle || acEmail || acPhone) ? [{ name: acName, title: acTitle, email: acEmail, phone: acPhone }] : [],
+            leadSource: val('pp-reg-lead'), leadSourceDetails: val('pp-reg-lead-details'),
+            nextSteps: val('pp-reg-next')
           }).then(function (res) {
             if (res.status === 200 && res.body && res.body.ok) {
               state.adminRegister = false;
               if (res.body.emailed) adminRefresh(t('admin_done_registered'));
               else adminRefresh(null, t('admin_registered_no_email'));
             } else adminFail(res);
+          }).catch(function () { adminFail(null); });
+          return;
+        }
+        if (act === 'p-review') {
+          api({ action: 'admin-review-partner', contractorId: id }).then(function (res) {
+            if (res.status === 200 && res.body && res.body.ok) adminRefresh(t('admin_done_reviewed'));
+            else adminFail(res);
+          }).catch(function () { adminFail(null); });
+          return;
+        }
+        if (act === 'p-copy-ds') {
+          var dp = byPartner[id];
+          if (dp) copyText(channelPack(dp), t('admin_ds_copied'));
+          return;
+        }
+        if (act === 'p-push') {
+          var refEl = document.getElementById('pp-ds-ref');
+          var ref = refEl ? refEl.value.trim() : '';
+          if (!ref) { toast(t('admin_ds_ref_required')); return; }
+          api({ action: 'admin-push-partner', contractorId: id, channelRef: ref }).then(function (res) {
+            if (res.status === 200 && res.body && res.body.ok) adminRefresh(t('admin_done_pushed'));
+            else adminFail(res);
           }).catch(function () { adminFail(null); });
           return;
         }

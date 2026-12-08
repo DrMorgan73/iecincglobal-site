@@ -247,14 +247,19 @@ console.log('admin register partner — one-step registration + invitation, admi
   const before = sentMail.length;
   let r = await call('POST', 'admin-register-partner', { cookie: S, body: {
     name: 'New Partner', company: 'New Ventures LLC', email: newEmail, contractorType: 'Data network introductions',
-    phone: '617-555-0100', street: '1 Main St', city: 'Boston', state: 'MA', zip: '02110',
-    website: 'https://newventures.test', heardAbout: 'Desk', notes: 'Registered from the portal admin.'
+    phone: '617-555-0100', title: 'CEO', street: '1 Main St', city: 'Boston', state: 'MA', zip: '02110',
+    website: 'https://newventures.test', notes: 'Registered from the portal admin.',
+    industry: 'Healthcare & medical', location: 'USA', staffCount: 43, yearsInBusiness: 25,
+    systems: ['CRM', 'Email'], sellerContacts: [{ name: 'Second Contact', title: 'Operations', email: 'second@example.test', phone: '617-555-0101' }],
+    leadSource: 'Partner referral', leadSourceDetails: 'Mohammed Morgan', nextSteps: 'Send the DCSA.'
   } });
   check('register partner -> 200, emailed, new record id', r.statusCode === 200 && r.payload.ok === true && r.payload.emailed === true && !!r.payload.contractorId, r.payload);
   check('register partner -> one invitation mail, from info@, to the new partner only, no cc', sentMail.length === before + 1 && sentMail[sentMail.length - 1].from === 'IEC, Inc. <info@iecincglobal.com>' && JSON.stringify(sentMail[sentMail.length - 1].to) === JSON.stringify([newEmail]) && !sentMail[sentMail.length - 1].cc, sentMail[sentMail.length - 1]);
-  const c = await storeMod.readContractorById(r.payload.contractorId);
+  const newId = r.payload.contractorId;
+  const c = await storeMod.readContractorById(newId);
   check('new record is invited, source office-invite, agreement + NDA pending', c.status === 'invited' && c.source === 'office-invite' && c.ndaStatus === 'pending' && (c.agreementStatus || 'pending') === 'pending', c);
   check('new record keeps the full profile', c.contractorType === 'Data network introductions' && c.phone === '617-555-0100' && c.addressCity === 'Boston' && c.website === 'https://newventures.test', c);
+  check('new record keeps the DataSupply profile + opens awaiting review', c.channelReview === 'pending' && c.industry === 'Healthcare & medical' && c.location === 'USA' && c.staffCount === 43 && c.yearsInBusiness === 25 && JSON.stringify(c.systems) === JSON.stringify(['CRM', 'Email']) && JSON.stringify(c.sellerContacts) === JSON.stringify([{ name: 'Second Contact', title: 'Operations', email: 'second@example.test', phone: '617-555-0101' }]) && c.leadSource === 'Partner referral' && c.leadSourceDetails === 'Mohammed Morgan' && c.nextSteps === 'Send the DCSA.' && c.signerTitle === 'CEO' && (c.channelActivity || []).some(a => a.event === 'registered'), c);
   check('invitation provenance + token hash persist', !!c.invitationSentAt && !!(await storeMod.readActivationHash(c.id)), { invitationSentAt: c.invitationSentAt });
 
   r = await call('POST', 'admin-register-partner', { cookie: S, body: { name: 'Again', company: 'Again LLC', email: newEmail, contractorType: 'Consulting' } });
@@ -265,12 +270,45 @@ console.log('admin register partner — one-step registration + invitation, admi
   check('unknown partner type -> 400 invalid_fields', r.statusCode === 400 && r.payload.error === 'invalid_fields', r.payload);
   r = await call('POST', 'admin-register-partner', { cookie: S, body: { name: 'Bad Email', company: 'Bad LLC', email: 'not-an-email', contractorType: 'Consulting' } });
   check('bad email -> 400 invalid_fields', r.statusCode === 400 && r.payload.error === 'invalid_fields', r.payload);
+  r = await call('POST', 'admin-register-partner', { cookie: S, body: { name: 'Bad Systems', company: 'Bad LLC', email: 'badsys@example.test', contractorType: 'Consulting', systems: ['Not a system'] } });
+  check('unknown Systems value -> 400 invalid_fields', r.statusCode === 400 && r.payload.error === 'invalid_fields', r.payload);
+  r = await call('POST', 'admin-register-partner', { cookie: S, body: { name: 'Bad Contact', company: 'Bad LLC', email: 'badcontact@example.test', contractorType: 'Consulting', sellerContacts: [{ name: 'No Email', title: '', email: 'not-an-email', phone: '' }] } });
+  check('seller contact without a valid email -> 400 invalid_fields', r.statusCode === 400 && r.payload.error === 'invalid_fields', r.payload);
+  r = await call('POST', 'admin-register-partner', { cookie: S, body: { name: 'Bad Count', company: 'Bad LLC', email: 'badcount@example.test', contractorType: 'Consulting', staffCount: -1 } });
+  check('negative staff count -> 400 invalid_fields', r.statusCode === 400 && r.payload.error === 'invalid_fields', r.payload);
 
   // Desk session door: the same one-step registration from the Desk.
   const deskEmail = 'desk-reg@example.test';
   r = await call('POST', 'admin-register-partner', { cookie: deskCookie(), body: { name: 'Desk Reg', company: 'Desk Reg LLC', email: deskEmail, contractorType: 'Consulting' } });
   check('Desk session registers too -> 200, emailed', r.statusCode === 200 && r.payload.emailed === true, r.payload);
-  /* The two test records carry no referrals, so no later rollup or
+  const deskId = r.payload.contractorId;
+
+  /* Review gate + manual push (Dec 8, 2026): pending -> reviewed
+     -> pushed; nothing pushes automatically — the push records
+     the office's manual DataSupply confirmation + deal link. */
+  r = await call('POST', 'admin-review-partner', { cookie: S, body: { contractorId: newId } });
+  check('review pending record -> 200, reviewed', r.statusCode === 200 && r.payload.channelReview === 'reviewed', r.payload);
+  let c2 = await storeMod.readContractorById(newId);
+  check('review persists + activity logs reviewed', c2.channelReview === 'reviewed' && (c2.channelActivity || []).some(a => a.event === 'reviewed'), c2);
+  r = await call('POST', 'admin-review-partner', { cookie: S, body: { contractorId: newId } });
+  check('review again -> 409 invalid_transition', r.statusCode === 409 && r.payload.error === 'invalid_transition', r.payload);
+  r = await call('POST', 'admin-push-partner', { cookie: S, body: { contractorId: newId } });
+  check('push without a deal link -> 400 invalid_fields', r.statusCode === 400 && r.payload.error === 'invalid_fields', r.payload);
+  r = await call('POST', 'admin-push-partner', { cookie: S, body: { contractorId: newId, channelRef: 'https://datasupply.ai/deal/TEST-1' } });
+  check('push with deal link -> 200, pushed', r.statusCode === 200 && r.payload.channelReview === 'pushed' && r.payload.channelRef === 'https://datasupply.ai/deal/TEST-1' && !!r.payload.channelPushedAt, r.payload);
+  c2 = await storeMod.readContractorById(newId);
+  check('push persists + activity logs pushed', c2.channelReview === 'pushed' && c2.channelRef === 'https://datasupply.ai/deal/TEST-1' && !!c2.channelPushedAt && (c2.channelActivity || []).some(a => a.event === 'pushed'), c2);
+  r = await call('POST', 'admin-push-partner', { cookie: S, body: { contractorId: newId, channelRef: 'https://datasupply.ai/deal/TEST-2' } });
+  check('push again -> 409 invalid_transition', r.statusCode === 409 && r.payload.error === 'invalid_transition', r.payload);
+  r = await call('POST', 'admin-register-partner', { cookie: S, body: { name: 'Pending Push', company: 'Pending Push LLC', email: 'pending-push@example.test', contractorType: 'Consulting' } });
+  const pendingId = r.payload.contractorId;
+  r = await call('POST', 'admin-push-partner', { cookie: S, body: { contractorId: pendingId, channelRef: 'https://datasupply.ai/deal/TEST-3' } });
+  check('push before review -> 409 invalid_transition', r.statusCode === 409 && r.payload.error === 'invalid_transition', r.payload);
+  r = await call('POST', 'set-status', { cookie: S, body: { contractorId: deskId, status: 'revoked' } });
+  check('revoke desk record (setup for the gate check)', r.statusCode === 200 && r.payload.status === 'revoked', r.payload);
+  r = await call('POST', 'admin-review-partner', { cookie: S, body: { contractorId: deskId } });
+  check('review revoked record -> 409 refused', r.statusCode === 409 && r.payload.error === 'refused', r.payload);
+  /* The three test records carry no referrals, so no later rollup or
      referral-count check is disturbed by leaving them in place. */
 }
 
@@ -378,6 +416,8 @@ console.log('refusals — partner and anonymous sessions get nothing');
     ['POST', 'set-agreement', { contractorId: invitedId, signed: true }],
     ['POST', 'send-invitation', { contractorId: invitedId }],
     ['POST', 'admin-register-partner', { name: 'X', company: 'X LLC', email: 'x@example.test', contractorType: 'Consulting' }],
+    ['POST', 'admin-review-partner', { contractorId: invitedId }],
+    ['POST', 'admin-push-partner', { contractorId: invitedId, channelRef: 'https://datasupply.ai/deal/X' }],
     ['POST', 'set-status', { contractorId: invitedId, status: 'paused' }],
     ['POST', 'advance-client', { referralId: refId, status: 'assessment_done' }],
     ['GET', 'admin-materials', null],
@@ -404,12 +444,13 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
   const partnerRow = { id: 'p1', name: 'Partner P', company: 'P LLC', email: 'p@x.test', phone: '', status: 'active', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: 'Partner.P', credentialsSet: true, feeTotals: { earned: 3000, paid: 0, outstanding: 3000 }, createdAt: '2026-11-01T00:00:00.000Z', clientLink: 'https://iecincglobal.com/r/CODE1', inviteLink: 'https://partners.iecincglobal.com/join/CODE2' };
   const partnerPaused = { id: 'p2', name: 'Paused Pa', company: 'Pa LLC', email: 'pa@x.test', phone: '', status: 'paused', ndaStatus: 'signed', agreementStatus: 'signed', agreementSignedAt: '2026-11-05T00:00:00.000Z', username: 'Paused.Pa', credentialsSet: true, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-03T00:00:00.000Z', clientLink: '', inviteLink: '' };
   const partnerRevoked = { id: 'p3', name: 'Revoked R', company: 'R LLC', email: 'r@x.test', phone: '', status: 'revoked', ndaStatus: 'signed', agreementStatus: 'signed', agreementSignedAt: '2026-11-06T00:00:00.000Z', username: 'Revoked.R', credentialsSet: true, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-04T00:00:00.000Z', clientLink: '', inviteLink: '' };
-  const partnerInvited = { id: 'p4', name: 'Invited I', company: 'I LLC', email: 'i@x.test', phone: '', status: 'invited', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: '', credentialsSet: false, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-07T00:00:00.000Z', clientLink: '', inviteLink: 'https://partners.iecincglobal.com/join/CODE4' };
+  const partnerInvited = { id: 'p4', name: 'Invited I', company: 'I LLC', email: 'i@x.test', phone: '', status: 'invited', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: '', credentialsSet: false, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-07T00:00:00.000Z', clientLink: '', inviteLink: 'https://partners.iecincglobal.com/join/CODE4', channelReview: 'pending', industry: '', location: '', staffCount: null, yearsInBusiness: null, systems: [], sellerContacts: [], leadSource: '', leadSourceDetails: '', nextSteps: '', dealAmount: null, dealStage: '', channelRep: '', dcsaStatus: '', dcsaDate: null, dcsaFee: null, dcsaLegalNameStatus: '', dcsaNameMismatch: false, manifestStatus: '', manifestLink: '', channelPushedAt: null, channelRef: '', channelActivity: [{ at: '2026-11-07T00:00:00.000Z', event: 'registered' }] };
+  const partnerReviewed = { id: 'p6', name: 'Reviewed R', company: 'R LLC', email: 'rr@x.test', phone: '617-555-0111', status: 'invited', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: '', credentialsSet: false, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-08T00:00:00.000Z', clientLink: '', inviteLink: 'https://partners.iecincglobal.com/join/CODE6', channelReview: 'reviewed', industry: 'Healthcare & medical', location: 'USA', staffCount: 43, yearsInBusiness: 25, systems: ['CRM', 'Email'], sellerContacts: [{ name: 'Second Contact', title: 'Operations', email: 'second@x.test', phone: '617-555-0101' }], leadSource: 'Partner referral', leadSourceDetails: 'Mohammed Morgan', nextSteps: 'Send the DCSA.', dealAmount: null, dealStage: '', channelRep: '', dcsaStatus: '', dcsaDate: null, dcsaFee: null, dcsaLegalNameStatus: '', dcsaNameMismatch: false, manifestStatus: '', manifestLink: '', channelPushedAt: null, channelRef: '', channelActivity: [{ at: '2026-11-08T00:00:00.000Z', event: 'registered' }, { at: '2026-11-08T01:00:00.000Z', event: 'reviewed' }] };
   const refRow = { id: 'r1', contractorId: 'p1', businessName: 'Client Biz', ownerName: 'Olive Owner', ownerEmail: 'olive@biz.test', pipelineStatus: 'added', status: 'registered', feeAmount: null, approvedAmount: null, createdAt: '2026-11-02T00:00:00.000Z' };
   const refRowRevoked = { id: 'r2', contractorId: 'p3', businessName: 'Revoked Client', ownerName: 'Rex Revoked', ownerEmail: 'rex@revoked.test', pipelineStatus: 'added', status: 'registered', feeAmount: null, approvedAmount: null, createdAt: '2026-11-03T00:00:00.000Z' };
   const hold1 = { id: 'h1', contractorId: 'p1', businessName: 'Held Biz LLC', ownerName: 'Hank Held', ownerEmail: 'hank@heldbiz.test' };
   const hold2 = { id: 'h2', contractorId: 'p1', businessName: 'Dismiss Biz LLC', ownerName: 'Dee Miss', ownerEmail: 'dee@dismiss.test' };
-  const overview = () => ({ ok: true, contractors: [JSON.parse(JSON.stringify(partnerRow)), JSON.parse(JSON.stringify(partnerPaused)), JSON.parse(JSON.stringify(partnerRevoked)), JSON.parse(JSON.stringify(partnerInvited))], referrals: [JSON.parse(JSON.stringify(refRow)), JSON.parse(JSON.stringify(refRowRevoked))], overviewReferralCount: 1, claims: [], linkHolds: [JSON.parse(JSON.stringify(hold1)), JSON.parse(JSON.stringify(hold2))], pipeline: PIPELINE });
+  const overview = () => ({ ok: true, contractors: [JSON.parse(JSON.stringify(partnerRow)), JSON.parse(JSON.stringify(partnerPaused)), JSON.parse(JSON.stringify(partnerRevoked)), JSON.parse(JSON.stringify(partnerInvited)), JSON.parse(JSON.stringify(partnerReviewed))], referrals: [JSON.parse(JSON.stringify(refRow)), JSON.parse(JSON.stringify(refRowRevoked))], overviewReferralCount: 1, claims: [], linkHolds: [JSON.parse(JSON.stringify(hold1)), JSON.parse(JSON.stringify(hold2))], pipeline: PIPELINE, channelReferralLink: 'https://datasupply.ai/r/D0LK2U5V' });
   const posts = [];
   let liveOverview = overview();
   const fetchStub = async (url, opts = {}) => {
@@ -427,7 +468,9 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     else if (action === 'set-status') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const p = liveOverview.contractors.find(x => x.id === b.contractorId); if (p) p.status = b.status; payload = { ok: true, status: b.status }; }
     else if (action === 'reactivate') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const p = liveOverview.contractors.find(x => x.id === b.contractorId); if (p) p.status = 'invited'; payload = { ok: true, status: 'invited', activationUrl: 'https://partners.iecincglobal.com/activate?t=REACT' }; }
     else if (action === 'admin-delete-contractor') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); liveOverview.contractors = liveOverview.contractors.filter(x => x.id !== b.contractorId); payload = { ok: true, deleted: { id: b.contractorId } }; }
-    else if (action === 'admin-register-partner') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); liveOverview.contractors.push({ id: 'p5', name: b.name, company: b.company, email: b.email, phone: b.phone || '', status: 'invited', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: '', credentialsSet: false, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-12-08T00:00:00.000Z', clientLink: '', inviteLink: '' }); payload = { ok: true, emailed: true, contractorId: 'p5' }; }
+    else if (action === 'admin-register-partner') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); liveOverview.contractors.push({ id: 'p5', name: b.name, company: b.company, email: b.email, phone: b.phone || '', status: 'invited', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: '', credentialsSet: false, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-12-08T00:00:00.000Z', clientLink: '', inviteLink: '', channelReview: 'pending' }); payload = { ok: true, emailed: true, contractorId: 'p5' }; }
+    else if (action === 'admin-review-partner') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const p = liveOverview.contractors.find(x => x.id === b.contractorId); if (p) p.channelReview = 'reviewed'; payload = { ok: true, contractorId: b.contractorId, channelReview: 'reviewed' }; }
+    else if (action === 'admin-push-partner') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const p = liveOverview.contractors.find(x => x.id === b.contractorId); if (p) { p.channelReview = 'pushed'; p.channelRef = b.channelRef; p.channelPushedAt = new Date().toISOString(); } payload = { ok: true, contractorId: b.contractorId, channelReview: 'pushed', channelRef: b.channelRef }; }
     else if (action === 'advance-client') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) r.pipelineStatus = b.status; payload = { ok: true, client: { id: b.referralId } }; }
     else if (action === 'advance-referral') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) { r.status = b.status; if (b.status === 'license_closed') r.feeAmount = 3000; if (b.status === 'fee_paid') r.feePaidAt = new Date().toISOString(); } payload = { ok: true, referral: r }; }
     else if (action === 'set-approved-amount') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) { r.approvedAmount = b.amount == null ? null : b.amount; r.approvedAt = b.amount == null ? null : new Date().toISOString(); } payload = { ok: true, referral: r }; }
@@ -496,6 +539,7 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     globalThis.document.querySelectorAll('[data-act]').forEach(e => renderedActs.add(e.attrs['data-act']));
     check('overview renders with tab nav + referral view buttons', rootEl.innerHTML.includes('data-act="tab"') && rootEl.innerHTML.includes('data-act="r-view"'), rootEl.innerHTML.slice(0, 200));
     check('overview referrals stat counts only in-program partners (1, not 2)', rootEl.innerHTML.includes('<div class="pp-stat-label">Referrals</div><div class="pp-stat-value">1</div>'), rootEl.innerHTML.slice(0, 800));
+    check('overview pending-review stat counts the awaiting-review partner (1)', rootEl.innerHTML.includes('<div class="pp-stat-label">Pending review</div><div class="pp-stat-value">1</div>'), rootEl.innerHTML.slice(0, 1500));
     check('tab click -> partners section renders', await clickAct('tab', 'partners') && rootEl.innerHTML.includes('data-act="p-view"'), '');
     check('partner view click -> detail renders its action buttons', await clickAct('p-view', 'p1') && rootEl.innerHTML.includes('data-act="p-set-nda"') && rootEl.innerHTML.includes('data-act="p-send-invite"') && rootEl.innerHTML.includes('data-act="p-copy-client"'), '');
     check('Mark NDA button fires the real set-nda POST for p1', await clickAct('p-set-nda', 'p1') && posts.some(x => x.action === 'set-nda' && x.body.contractorId === 'p1'), posts);
@@ -522,12 +566,16 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     /* Paused / revoked / invited partner details. */
     check('partners tab renders the list', await clickAct('tab', 'partners') && rootEl.innerHTML.includes('data-act="p-view"'), '');
     check('partners list offers the Register Partner button', rootEl.innerHTML.includes('data-act="p-register"'), '');
-    check('Register Partner opens the form with the signup fields', await clickAct('p-register') && rootEl.innerHTML.includes('id="pp-reg-name"') && rootEl.innerHTML.includes('id="pp-reg-email"') && rootEl.innerHTML.includes('id="pp-reg-type"') && rootEl.innerHTML.includes('data-act="p-register-submit"') && rootEl.innerHTML.includes('data-act="p-register-cancel"'), '');
+    check('Register Partner opens the form with the signup + DataSupply fields', await clickAct('p-register') && rootEl.innerHTML.includes('id="pp-reg-name"') && rootEl.innerHTML.includes('id="pp-reg-email"') && rootEl.innerHTML.includes('id="pp-reg-type"') && rootEl.innerHTML.includes('id="pp-reg-company"') && rootEl.innerHTML.includes('id="pp-reg-industry"') && rootEl.innerHTML.includes('id="pp-reg-staff"') && rootEl.innerHTML.includes('class="pp-reg-sys"') && rootEl.innerHTML.includes('id="pp-reg-ac-email"') && rootEl.innerHTML.includes('id="pp-reg-lead"') && rootEl.innerHTML.includes('id="pp-reg-next"') && rootEl.innerHTML.includes('data-act="p-register-submit"') && rootEl.innerHTML.includes('data-act="p-register-cancel"'), '');
     globalThis.document.getElementById('pp-reg-name').value = 'Test Register';
     globalThis.document.getElementById('pp-reg-company').value = 'Test Register Co';
     globalThis.document.getElementById('pp-reg-email').value = 'test-register@example.test';
     globalThis.document.getElementById('pp-reg-type').value = 'Data network introductions';
-    check('register submit fires admin-register-partner with the typed profile', await clickAct('p-register-submit') && posts.some(x => x.action === 'admin-register-partner' && x.body.name === 'Test Register' && x.body.email === 'test-register@example.test' && x.body.contractorType === 'Data network introductions'), posts);
+    globalThis.document.getElementById('pp-reg-industry').value = 'Healthcare & medical';
+    globalThis.document.getElementById('pp-reg-staff').value = '43';
+    globalThis.document.getElementById('pp-reg-lead').value = 'Partner referral';
+    globalThis.document.getElementById('pp-reg-ac-email').value = 'second@example.test';
+    check('register submit fires admin-register-partner with the typed profile + DataSupply fields', await clickAct('p-register-submit') && posts.some(x => x.action === 'admin-register-partner' && x.body.name === 'Test Register' && x.body.email === 'test-register@example.test' && x.body.contractorType === 'Data network introductions' && x.body.industry === 'Healthcare & medical' && x.body.staffCount === '43' && x.body.leadSource === 'Partner referral' && Array.isArray(x.body.sellerContacts) && x.body.sellerContacts[0] && x.body.sellerContacts[0].email === 'second@example.test'), posts);
     check('after the POST the new partner appears in the list and the form closes', rootEl.innerHTML.includes('Test Register') && !rootEl.innerHTML.includes('id="pp-reg-name"'), '');
     check('Register Partner opens the form again', await clickAct('p-register') && rootEl.innerHTML.includes('id="pp-reg-name"'), '');
     check('cancel closes the form without posting again', await clickAct('p-register-cancel') && !rootEl.innerHTML.includes('id="pp-reg-name"') && posts.filter(x => x.action === 'admin-register-partner').length === 1, posts);
@@ -539,9 +587,17 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     check('back to the partners list', await clickAct('p-back') && rootEl.innerHTML.includes('data-act="p-view"'), '');
     check('invited partner detail offers delete', await clickAct('p-view', 'p4') && rootEl.innerHTML.includes('data-act="p-delete"'), '');
     check('send invitation fires for the invited partner', await clickAct('p-send-invite', 'p4') && posts.some(x => x.action === 'send-invitation' && x.body.contractorId === 'p4'), posts);
+    check('invited partner detail shows the channel card + Mark reviewed', rootEl.innerHTML.includes('Channel') && rootEl.innerHTML.includes('data-act="p-review"'), '');
+    check('mark reviewed fires admin-review-partner for p4 and the push controls appear', await clickAct('p-review', 'p4') && posts.some(x => x.action === 'admin-review-partner' && x.body.contractorId === 'p4') && rootEl.innerHTML.includes('data-act="p-copy-ds"') && rootEl.innerHTML.includes('data-act="p-push"'), '');
     check('mint link renders the activation link box', await clickAct('p-mint-link', 'p4') && rootEl.innerHTML.includes('id="pp-admin-link"'), '');
     check('copy activation link fires', await clickAct('copy-admin-link'), '');
     check('delete fires admin-delete-contractor with confirm and the record leaves the list', await clickAct('p-delete', 'p4') && posts.some(x => x.action === 'admin-delete-contractor' && x.body.contractorId === 'p4' && x.body.confirm === true) && !rootEl.innerHTML.includes('Invited I'), posts);
+    /* Reviewed partner detail — DataSupply card, copy pack, record push. */
+    check('reviewed partner detail shows the channel fields + copy-pack and push controls', await clickAct('p-view', 'p6') && rootEl.innerHTML.includes('Healthcare &amp; medical') && rootEl.innerHTML.includes('data-act="p-copy-ds"') && rootEl.innerHTML.includes('data-act="p-push"') && rootEl.innerHTML.includes('https://datasupply.ai/r/D0LK2U5V'), '');
+    check('copy channel registration fires without a throw', await clickAct('p-copy-ds', 'p6'), '');
+    globalThis.document.getElementById('pp-ds-ref').value = 'https://datasupply.ai/deal/TEST-9';
+    check('record push fires admin-push-partner with the typed deal link', await clickAct('p-push', 'p6') && posts.some(x => x.action === 'admin-push-partner' && x.body.contractorId === 'p6' && x.body.channelRef === 'https://datasupply.ai/deal/TEST-9'), posts);
+    check('back to the partners list', await clickAct('p-back') && rootEl.innerHTML.includes('data-act="p-view"'), '');
     /* Active partner detail — reset, copies, pause/resume round-trip. */
     check('active partner detail offers reset + copies', await clickAct('p-view', 'p1') && rootEl.innerHTML.includes('data-act="p-reset-pw"') && rootEl.innerHTML.includes('data-act="p-copy-client"'), '');
     check('password-reset fires admin-reset-password', await clickAct('p-reset-pw', 'p1') && posts.some(x => x.action === 'admin-reset-password' && x.body.contractorId === 'p1'), posts);
