@@ -429,6 +429,109 @@ console.log('refusals — partner and anonymous sessions get nothing');
   }
 }
 
+/* ================= External mirror — review-then-push, change workflow, scoping ================= */
+console.log('External mirror — review-then-push, change workflow, partner scoping, BPC excluded');
+{
+  const partnerQId = crypto.randomUUID();
+  await storeMod.createContractor({ id: partnerQId, email: 'partner-q@example.test', name: 'Partner Q', company: 'Q Ventures LLC', activationTokenHash: '', source: 'office-invite' });
+  await storeMod.updateContractor(partnerQId, { status: 'active', ndaStatus: 'signed', agreementStatus: 'signed', activatedAt: new Date().toISOString() });
+  {
+    const { salt, hash } = authMod.hashPassword(PARTNER_PW);
+    await storeMod.updateContractor(partnerQId, { username: 'Partner.Q', usernameNormalized: 'partner.q', passwordHash: hash, passwordSalt: salt, credentialsSetAt: new Date().toISOString() });
+  }
+  const refQ = crypto.randomUUID();
+  await storeMod.createReferral({ id: refQ, contractorId: partnerQId, businessName: 'Q Client Inc', ownerName: 'Quinn Owner', ownerEmail: 'quinn@qclient.test', industry: 'healthcare' });
+  const refBpc = crypto.randomUUID();
+  await storeMod.createReferral({ id: refBpc, contractorId: partnerQId, businessName: 'Boston Pain Center', ownerName: 'Roberto Feliz', ownerEmail: 'rfeliz@bostonpaincenter.org', industry: 'healthcare' });
+
+  // Review-then-push: push before review is refused; review -> push -> fail -> re-review.
+  let r = await call('POST', 'mirror-push', { cookie: S, body: { referralId: refQ } });
+  check('push before review -> 409 not_reviewed', r.statusCode === 409 && r.payload.error === 'not_reviewed', r.payload);
+  r = await call('POST', 'mirror-review', { cookie: S, body: { referralId: refQ } });
+  check('review -> 200, state reviewed with timestamp', r.statusCode === 200 && r.payload.referral.externalMirror.state === 'reviewed' && !!r.payload.referral.externalMirror.reviewedAt, r.payload && r.payload.referral && r.payload.referral.externalMirror);
+  let ref = await storeMod.readReferral(refQ);
+  check('review persists', ref.externalMirror.state === 'reviewed', ref.externalMirror);
+  r = await call('POST', 'mirror-review', { cookie: S, body: { referralId: refQ } });
+  check('second review -> 409 invalid_transition', r.statusCode === 409 && r.payload.error === 'invalid_transition', r.payload);
+  r = await call('POST', 'mirror-push', { cookie: S, body: { referralId: refQ, externalRef: 'DS-Q-1' } });
+  check('push after review -> 200, pushed, handoff carries the IEC referral link + the record', r.statusCode === 200 && r.payload.referral.externalMirror.state === 'pushed' && !!r.payload.referral.externalMirror.pushedAt && r.payload.handoff.externalLink === 'https://datasupply.ai/r/D0LK2U5V' && r.payload.handoff.company === 'Q Client Inc', r.payload);
+  ref = await storeMod.readReferral(refQ);
+  check('push persists with the recorded external reference', ref.externalMirror.state === 'pushed' && ref.externalMirror.externalRef === 'DS-Q-1', ref.externalMirror);
+  r = await call('POST', 'mirror-push', { cookie: S, body: { referralId: refQ } });
+  check('re-push is idempotent -> 200 alreadyPushed, no duplicate state', r.statusCode === 200 && r.payload.alreadyPushed === true && r.payload.referral.externalMirror.state === 'pushed', r.payload);
+  r = await call('POST', 'mirror-fail', { cookie: S, body: { referralId: refQ, reason: 'External system refused the duplicate' } });
+  check('mark failed on a pushed referral -> 200, reason recorded', r.statusCode === 200 && r.payload.referral.externalMirror.state === 'failed' && r.payload.referral.externalMirror.lastError === 'External system refused the duplicate', r.payload && r.payload.referral && r.payload.referral.externalMirror);
+  r = await call('POST', 'mirror-review', { cookie: S, body: { referralId: refQ } });
+  check('failed -> review again (retry path) -> 200', r.statusCode === 200 && r.payload.referral.externalMirror.state === 'reviewed', r.payload);
+
+  // BPC never mirrors — every mirror action refuses it.
+  r = await call('POST', 'mirror-review', { cookie: S, body: { referralId: refBpc } });
+  check('BPC review -> 403 bpc_excluded', r.statusCode === 403 && r.payload.error === 'bpc_excluded', r.payload);
+  r = await call('POST', 'mirror-push', { cookie: S, body: { referralId: refBpc } });
+  check('BPC push -> 403 bpc_excluded', r.statusCode === 403 && r.payload.error === 'bpc_excluded', r.payload);
+
+  // Partner session: request a correction on his OWN referral only.
+  const qLogin = await call('POST', 'login', { cookie: null, body: { username: 'partner.q', password: PARTNER_PW } });
+  const QS = sessionOf(qLogin);
+  check('partner Q login (fixture sanity)', qLogin.statusCode === 200, qLogin.payload);
+  r = await call('POST', 'request-mirror-change', { cookie: QS, body: { referralId: refQ, field: 'website', value: 'https://qclient.test' } });
+  check('partner requests a website correction -> 200, request stored as requested', r.statusCode === 200 && r.payload.changeRequest.state === 'requested' && r.payload.changeRequest.field === 'website' && r.payload.changeRequest.value === 'https://qclient.test', r.payload);
+  ref = await storeMod.readReferral(refQ);
+  check('the request does NOT change the record itself (website still blank)', ref.website === '' && ref.externalMirror.changeRequests.length === 1, ref);
+  r = await call('POST', 'request-mirror-change', { cookie: QS, body: { referralId: refId, field: 'website', value: 'https://evil.test' } });
+  check('partner requests on another partner referral -> 404', r.statusCode === 404, r.payload);
+  r = await call('POST', 'request-mirror-change', { cookie: QS, body: { referralId: refQ, field: 'businessName', value: 'Renamed Inc' } });
+  check('partner requests a non-mirrored field -> 400 invalid_field', r.statusCode === 400 && r.payload.error === 'invalid_field', r.payload);
+  r = await call('POST', 'request-mirror-change', { cookie: QS, body: { referralId: refBpc, field: 'website', value: 'https://bpc.test' } });
+  check('partner requests on a BPC referral -> 403 bpc_excluded', r.statusCode === 403 && r.payload.error === 'bpc_excluded', r.payload);
+  r = await call('POST', 'request-mirror-change', { cookie: QS, body: { referralId: refQ, field: 'employees', value: '43' } });
+  check('partner requests a staff-count correction -> 200', r.statusCode === 200 && r.payload.changeRequest.field === 'employees', r.payload);
+  r = await call('POST', 'request-mirror-change', { cookie: QS, body: { referralId: refQ, field: 'businessCity', value: 'Boston' } });
+  check('partner requests a city correction -> 200', r.statusCode === 200 && r.payload.changeRequest.field === 'businessCity', r.payload);
+
+  // Office reviews the requests: apply two, reject one.
+  ref = await storeMod.readReferral(refQ);
+  const reqSite = ref.externalMirror.changeRequests.find(x => x.field === 'website');
+  const reqStaff = ref.externalMirror.changeRequests.find(x => x.field === 'employees');
+  const reqCity = ref.externalMirror.changeRequests.find(x => x.field === 'businessCity');
+  r = await call('POST', 'review-mirror-change', { cookie: S, body: { referralId: refQ, requestId: reqSite.id, decision: 'applied' } });
+  check('office applies the website correction -> 200, website written', r.statusCode === 200 && r.payload.referral.website === 'https://qclient.test' && r.payload.changeRequest.state === 'applied', r.payload);
+  r = await call('POST', 'review-mirror-change', { cookie: S, body: { referralId: refQ, requestId: reqStaff.id, decision: 'applied' } });
+  check('office applies the staff-count correction -> 200, stored as a number', r.statusCode === 200 && r.payload.referral.employees === 43, r.payload);
+  r = await call('POST', 'review-mirror-change', { cookie: S, body: { referralId: refQ, requestId: reqCity.id, decision: 'rejected' } });
+  check('office rejects the city correction -> 200, city unchanged', r.statusCode === 200 && r.payload.referral.businessCity === '' && r.payload.changeRequest.state === 'rejected', r.payload);
+  r = await call('POST', 'review-mirror-change', { cookie: S, body: { referralId: refQ, requestId: reqSite.id, decision: 'applied' } });
+  check('re-deciding an applied request -> 409 invalid_transition', r.statusCode === 409 && r.payload.error === 'invalid_transition', r.payload);
+
+  // Scoping: admin-overview carries the mirror state; a partner sees only his own records.
+  r = await call('GET', 'admin-overview', { cookie: S });
+  const qRow = (r.payload.referrals || []).find(x => x.id === refQ);
+  check('admin-overview carries the mirror state + website on the referral', r.statusCode === 200 && !!qRow && qRow.externalMirror.state === 'reviewed' && qRow.website === 'https://qclient.test', qRow);
+  r = await call('GET', 'me', { cookie: QS });
+  check('partner me lists his own referrals — mirror state is office-only, never in a partner payload', r.statusCode === 200 && (r.payload.clients || []).some(x => x.id === refQ) && !(r.payload.clients || []).some(x => x.externalMirror) && !JSON.stringify(r.payload).toLowerCase().includes('datasupply'), r.payload);
+  check('partner me never carries another partner referral', r.statusCode === 200 && !JSON.stringify(r.payload).includes('P Client Inc'), '');
+
+  // Gates: partner + anonymous refused on every mirror action; fees stay office-only.
+  for (const [method, action, body] of [
+    ['POST', 'mirror-review', { referralId: refQ }],
+    ['POST', 'mirror-push', { referralId: refQ }],
+    ['POST', 'mirror-fail', { referralId: refQ, reason: 'x' }],
+    ['POST', 'review-mirror-change', { referralId: refQ, requestId: reqSite.id, decision: 'applied' }],
+    ['POST', 'advance-referral', { referralId: refQ, status: 'agreement_signed' }],
+    ['POST', 'set-approved-amount', { referralId: refQ, amount: 1000 }],
+  ]) {
+    const pr = await call(method, action, { cookie: QS, body });
+    check('partner session refused on ' + action, pr.statusCode === 401 || pr.statusCode === 403, pr.statusCode);
+    const an = await call(method, action, { cookie: null, body });
+    check('anonymous refused on ' + action, an.statusCode === 401, an.statusCode);
+  }
+  // Frozen partner: a paused partner cannot even request a correction.
+  await storeMod.updateContractor(partnerQId, { status: 'paused' });
+  r = await call('POST', 'request-mirror-change', { cookie: QS, body: { referralId: refQ, field: 'website', value: 'https://qclient2.test' } });
+  check('paused partner requests a correction -> 401 (frozen portal is read-only)', r.statusCode === 401, r.payload);
+  await storeMod.updateContractor(partnerQId, { status: 'active' });
+}
+
 /* ================= render: EXECUTE the dashboard =================
    The real partners/app.js runs in a DOM stub whose fetch serves
    the admin fixtures. querySelectorAll('[data-act]') parses the
@@ -446,7 +549,7 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
   const partnerRevoked = { id: 'p3', name: 'Revoked R', company: 'R LLC', email: 'r@x.test', phone: '', status: 'revoked', ndaStatus: 'signed', agreementStatus: 'signed', agreementSignedAt: '2026-11-06T00:00:00.000Z', username: 'Revoked.R', credentialsSet: true, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-04T00:00:00.000Z', clientLink: '', inviteLink: '' };
   const partnerInvited = { id: 'p4', name: 'Invited I', company: 'I LLC', email: 'i@x.test', phone: '', status: 'invited', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: '', credentialsSet: false, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-07T00:00:00.000Z', clientLink: '', inviteLink: 'https://partners.iecincglobal.com/join/CODE4', channelReview: 'pending', industry: '', location: '', staffCount: null, yearsInBusiness: null, systems: [], sellerContacts: [], leadSource: '', leadSourceDetails: '', nextSteps: '', dealAmount: null, dealStage: '', channelRep: '', dcsaStatus: '', dcsaDate: null, dcsaFee: null, dcsaLegalNameStatus: '', dcsaNameMismatch: false, manifestStatus: '', manifestLink: '', channelPushedAt: null, channelRef: '', channelActivity: [{ at: '2026-11-07T00:00:00.000Z', event: 'registered' }] };
   const partnerReviewed = { id: 'p6', name: 'Reviewed R', company: 'R LLC', email: 'rr@x.test', phone: '617-555-0111', status: 'invited', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: '', credentialsSet: false, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-08T00:00:00.000Z', clientLink: '', inviteLink: 'https://partners.iecincglobal.com/join/CODE6', channelReview: 'reviewed', industry: 'Healthcare & medical', location: 'USA', staffCount: 43, yearsInBusiness: 25, systems: ['CRM', 'Email'], sellerContacts: [{ name: 'Second Contact', title: 'Operations', email: 'second@x.test', phone: '617-555-0101' }], leadSource: 'Partner referral', leadSourceDetails: 'Mohammed Morgan', nextSteps: 'Send the DCSA.', dealAmount: null, dealStage: '', channelRep: '', dcsaStatus: '', dcsaDate: null, dcsaFee: null, dcsaLegalNameStatus: '', dcsaNameMismatch: false, manifestStatus: '', manifestLink: '', channelPushedAt: null, channelRef: '', channelActivity: [{ at: '2026-11-08T00:00:00.000Z', event: 'registered' }, { at: '2026-11-08T01:00:00.000Z', event: 'reviewed' }] };
-  const refRow = { id: 'r1', contractorId: 'p1', businessName: 'Client Biz', ownerName: 'Olive Owner', ownerEmail: 'olive@biz.test', pipelineStatus: 'added', status: 'registered', feeAmount: null, approvedAmount: null, createdAt: '2026-11-02T00:00:00.000Z' };
+  const refRow = { id: 'r1', contractorId: 'p1', businessName: 'Client Biz', ownerName: 'Olive Owner', ownerEmail: 'olive@biz.test', website: 'https://clientbiz.test', businessCity: 'Boston', businessState: 'MA', employees: 43, yearsRecords: 25, systems: 'Accounting, CRM, Email', pipelineStatus: 'added', status: 'registered', feeAmount: null, approvedAmount: null, createdAt: '2026-11-02T00:00:00.000Z', externalMirror: { state: 'awaiting_review', reviewedAt: null, pushedAt: null, externalRef: '', externalRep: 'Anna Sofia', externalStage: '', dcsaStatus: '', manifestStatus: '', lastError: '', changeRequests: [{ id: 'mc-1', field: 'website', value: 'https://clientbiz-new.test', requestedBy: 'Partner P', requestedAt: '2026-12-08T00:00:00.000Z', state: 'requested', reviewedAt: null }] } };
   const refRowRevoked = { id: 'r2', contractorId: 'p3', businessName: 'Revoked Client', ownerName: 'Rex Revoked', ownerEmail: 'rex@revoked.test', pipelineStatus: 'added', status: 'registered', feeAmount: null, approvedAmount: null, createdAt: '2026-11-03T00:00:00.000Z' };
   const hold1 = { id: 'h1', contractorId: 'p1', businessName: 'Held Biz LLC', ownerName: 'Hank Held', ownerEmail: 'hank@heldbiz.test' };
   const hold2 = { id: 'h2', contractorId: 'p1', businessName: 'Dismiss Biz LLC', ownerName: 'Dee Miss', ownerEmail: 'dee@dismiss.test' };
@@ -474,6 +577,10 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     else if (action === 'advance-client') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) r.pipelineStatus = b.status; payload = { ok: true, client: { id: b.referralId } }; }
     else if (action === 'advance-referral') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) { r.status = b.status; if (b.status === 'license_closed') r.feeAmount = 3000; if (b.status === 'fee_paid') r.feePaidAt = new Date().toISOString(); } payload = { ok: true, referral: r }; }
     else if (action === 'set-approved-amount') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) { r.approvedAmount = b.amount == null ? null : b.amount; r.approvedAt = b.amount == null ? null : new Date().toISOString(); } payload = { ok: true, referral: r }; }
+    else if (action === 'mirror-review') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) { r.externalMirror = Object.assign({}, r.externalMirror, { state: 'reviewed', reviewedAt: new Date().toISOString() }); } payload = { ok: true, referral: r }; }
+    else if (action === 'mirror-push') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) { r.externalMirror = Object.assign({}, r.externalMirror, { state: 'pushed', pushedAt: new Date().toISOString(), externalRef: b.externalRef || '' }); } payload = { ok: true, referral: r, handoff: { externalLink: 'https://datasupply.ai/r/D0LK2U5V' } }; }
+    else if (action === 'mirror-fail') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r) { r.externalMirror = Object.assign({}, r.externalMirror, { state: 'failed', lastError: b.reason || 'push failed' }); } payload = { ok: true, referral: r }; }
+    else if (action === 'review-mirror-change') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); const r = liveOverview.referrals.find(x => x.id === b.referralId); if (r && r.externalMirror) { const q = (r.externalMirror.changeRequests || []).find(x => x.id === b.requestId); if (q) { q.state = b.decision; q.reviewedAt = new Date().toISOString(); if (b.decision === 'applied') r[q.field] = q.value; } } payload = { ok: true, referral: r }; }
     else if (action === 'resolve-hold') { const b = JSON.parse(opts.body || '{}'); posts.push({ action, body: b }); liveOverview.linkHolds = liveOverview.linkHolds.filter(x => x.id !== b.holdId); payload = b.decision === 'credit' ? { ok: true, credited: 'r-new' } : { ok: true, dismissed: b.holdId }; }
     else if (opts.method === 'POST') { posts.push({ action, body: JSON.parse(opts.body || '{}') }); }
     return { status: 200, json: async () => payload };
@@ -560,7 +667,13 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     globalThis.document.getElementById('pp-owner-gross').value = '100000';
     check('license close fires with the typed Owner Gross', await clickAct('r-advance-fee', 'r1') && posts.some(x => x.action === 'advance-referral' && x.body.status === 'license_closed' && x.body.ownerGross === 100000), posts);
     check('fee paid fires the final fee step', await clickAct('r-advance-fee', 'r1') && posts.some(x => x.action === 'advance-referral' && x.body.status === 'fee_paid'), posts);
+    check('referral detail renders the external match section with the stored values', rootEl.innerHTML.includes('External match') && rootEl.innerHTML.includes('data-act="ds-review"') && rootEl.innerHTML.includes('https://clientbiz.test') && rootEl.innerHTML.includes('Awaiting review'), '');
+    check('mark reviewed fires mirror-review and the push action appears', await clickAct('ds-review', 'r1') && posts.some(x => x.action === 'mirror-review' && x.body.referralId === 'r1') && rootEl.innerHTML.includes('data-act="ds-push"') && !rootEl.innerHTML.includes('data-act="ds-review"'), posts);
+    globalThis.document.getElementById('pp-ds-ref').value = 'DS-TEST-1';
+    check('push fires mirror-push with the typed external reference', await clickAct('ds-push', 'r1') && posts.some(x => x.action === 'mirror-push' && x.body.referralId === 'r1' && x.body.externalRef === 'DS-TEST-1') && rootEl.innerHTML.includes('Pushed'), posts);
+    check('applying a requested correction fires review-mirror-change', await clickAct('ds-change-apply', 'mc-1') && posts.some(x => x.action === 'review-mirror-change' && x.body.referralId === 'r1' && x.body.requestId === 'mc-1' && x.body.decision === 'applied') && !rootEl.innerHTML.includes('data-act="ds-change-apply" data-id="mc-1"'), posts);
     check('back returns to the referrals list', await clickAct('r-back') && rootEl.innerHTML.includes('data-act="r-view"'), '');
+    check('referrals list shows the external mirror state column', rootEl.innerHTML.includes('External mirror') && rootEl.innerHTML.includes('>Pushed<'), '');
     check('credit hold fires resolve-hold credit and the hold leaves the list', await clickAct('h-credit', 'h1') && posts.some(x => x.action === 'resolve-hold' && x.body.holdId === 'h1' && x.body.decision === 'credit') && !rootEl.innerHTML.includes('data-act="h-credit" data-id="h1"'), posts);
     check('dismiss hold fires resolve-hold dismiss and the hold leaves the list', await clickAct('h-dismiss', 'h2') && posts.some(x => x.action === 'resolve-hold' && x.body.holdId === 'h2' && x.body.decision === 'dismiss') && !rootEl.innerHTML.includes('data-act="h-dismiss" data-id="h2"'), posts);
     /* Paused / revoked / invited partner details. */
@@ -612,6 +725,7 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
       check('fees tab renders with no action buttons (tabs + sign out only)', feesOk && acts.every(a => a === 'tab' || a === 'signout'), acts);
     }
     check('overview tab renders again', await clickAct('tab', 'overview') && rootEl.innerHTML.includes('data-act="r-view"'), '');
+    check('overview shows the external mirror counts (1 pushed, 1 awaiting)', rootEl.innerHTML.includes('<div class="pp-stat-label">Mirrored</div><div class="pp-stat-value">1</div>') && rootEl.innerHTML.includes('<div class="pp-stat-label">Awaiting review</div><div class="pp-stat-value">1</div>'), rootEl.innerHTML.slice(0, 1200));
     globalThis.document.querySelectorAll('[data-act]').forEach(e => renderedActs.add(e.attrs['data-act']));
     const missing = [...renderedActs].filter(a => !src.includes("act === '" + a + "'"));
     check('every RENDERED data-act has a dispatch branch (' + [...renderedActs].join(', ') + ')', missing.length === 0, missing);

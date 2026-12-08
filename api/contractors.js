@@ -231,6 +231,57 @@ const CONTRACTOR_ORDER = ['invited', 'active', 'paused', 'revoked'];
 const CLIENT_PIPELINE = ['added', 'questionnaire_sent', 'questionnaire_answered', 'assessment_done', 'cnda_sent', 'cnda_signed', 'ready_to_register', 'registered',
   'intake_review', 'valuation_packaging', 'presented', 'buyer_diligence', 'offer_received', 'negotiating_terms',
   'license_sent', 'license_signed', 'data_delivery', 'acceptance_review', 'awaiting_payment', 'deal_closed'];
+/* ---- External mirror (Dec 8, 2026 — the portal-to-external-system
+   match). One-way only, IEC → external system, Phase 1
+   of the mirror design: there is NO external API, so a "push"
+   records the office's review + the act of completing the
+   external-side registration through IEC's referral link —
+   never an automatic write, never browser automation. The mirror
+   state lives on the referral (jsonb, see _contractors-store.js):
+   awaiting_review -> reviewed -> pushed, with failed as the
+   office-recorded failure branch (failed -> reviewed to retry).
+   Boston Pain Center NEVER mirrors — the BPC referral is IEC's
+   own strategic partner, never an external referral. DrMorgan
+   manages the external partner himself; the portal is the
+   checking/mirroring surface only. ---- */
+const EXTERNAL_REFERRAL_LINK = 'https://datasupply.ai/r/D0LK2U5V';
+const DS_MIRROR_CHANGE_FIELDS = ['website', 'businessCity', 'businessState', 'locations', 'employees', 'systems', 'yearsRecords'];
+function isBpcReferral(r) {
+  return /boston pain/i.test(String((r && r.businessName) || ''));
+}
+function mirrorOf(r) {
+  const m = (r && r.externalMirror) || {};
+  return {
+    state: m.state || 'awaiting_review', reviewedAt: m.reviewedAt || null, pushedAt: m.pushedAt || null,
+    externalRef: m.externalRef || '', externalRep: m.externalRep || '', externalStage: m.externalStage || '',
+    dcsaStatus: m.dcsaStatus || '', manifestStatus: m.manifestStatus || '', lastError: m.lastError || '',
+    changeRequests: Array.isArray(m.changeRequests) ? m.changeRequests : []
+  };
+}
+/* The Phase 1 handoff the office completes externally after a
+   push: IEC's referral link + the pre-filled fields, drawn only
+   from the IEC record — anything the IEC record does not hold is
+   blank, never invented. Lead source details name the referrer of
+   record (Mohammed Morgan), as the live BPC record shows. */
+function dsHandoff(r) {
+  const m = mirrorOf(r);
+  return {
+    externalLink: EXTERNAL_REFERRAL_LINK,
+    company: r.businessName || '',
+    website: r.website || '',
+    industry: r.industry || '',
+    location: [r.businessCity || '', r.businessState || ''].filter(Boolean).join(', '),
+    staff: r.employees ?? null,
+    yearsInBusiness: r.yearsRecords ?? null,
+    systems: r.systems || '',
+    leadSource: '',
+    leadSourceDetails: 'Mohammed Morgan',
+    sellerContact: { name: r.ownerName || '', email: r.ownerEmail || '', main: true },
+    dcsaStatus: m.dcsaStatus || '',
+    manifestStatus: m.manifestStatus || '',
+    externalRef: m.externalRef || ''
+  };
+}
 /* Qualification gate for adding a client (mirrors the program's
    published minimums): most businesses need 20+ local desk
    staff; Legal / Accounting / Healthcare / Energy / Engineering
@@ -865,7 +916,8 @@ function publicClient(r) {
     businessState: r.businessState || '',
     licenseValue: r.licenseValue, ownerGross: r.ownerGross ?? null,
     feeAmount: r.feeAmount,
-    feePaidAt: r.feePaidAt, createdAt: r.createdAt
+    feePaidAt: r.feePaidAt, createdAt: r.createdAt,
+    website: r.website || ''
   };
 }
 
@@ -2605,6 +2657,40 @@ export default async function handler(req, res) {
     return json(res, { ok: true, client: publicClient(updated), questionnaireUrl: questionnaireUrl(r.industry) });
   }
 
+  /* ---- partner: REQUEST a correction to an externally-mirrored
+     profile field on one of HIS OWN referrals. Rule 3 (Dec 8):
+     changes to mirrored records go through a workflow —
+     requested, reviewed, then applied. Nothing edits a mirrored
+     record directly, and a partner never edits a mirrored field
+     himself: this endpoint only APPENDS a change request to the
+     referral's mirror state; the office reviews it (applied /
+     rejected) through `review-mirror-change`. Active only, own
+     referral only, BPC never. ---- */
+  if (req.method === 'POST' && action === 'request-mirror-change') {
+    if (!contractorId) return json(res, { ok: false, error: 'unauthorized' }, 401);
+    const c = await readContractorById(contractorId);
+    if (!c || c.status !== 'active') return json(res, { ok: false, error: 'unauthorized' }, 401);
+    const body = await readBody(req);
+    const r = await readReferral(str(body.referralId, 64));
+    if (!r || r.contractorId !== contractorId) return json(res, { ok: false, error: 'not_found' }, 404);
+    if (isBpcReferral(r)) return json(res, { ok: false, error: 'bpc_excluded' }, 403);
+    const field = str(body.field, 40);
+    if (!DS_MIRROR_CHANGE_FIELDS.includes(field)) {
+      return json(res, { ok: false, error: 'invalid_field', allowed: DS_MIRROR_CHANGE_FIELDS }, 400);
+    }
+    const value = str(body.value, 500);
+    const m = mirrorOf(r);
+    const changeRequest = {
+      id: 'mc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+      field, value, requestedBy: c.name || contractorId,
+      requestedAt: new Date().toISOString(), state: 'requested', reviewedAt: null
+    };
+    m.changeRequests = [...m.changeRequests, changeRequest];
+    await updateReferral(r.id, { externalMirror: m });
+    const updated = await readReferral(r.id);
+    return json(res, { ok: true, client: publicClient(updated), changeRequest });
+  }
+
   /* ---- partner: update his own profile (Settings). Name and
      email are his identity of record (the agreement acceptance
      matches on the name) and never change here. Active only —
@@ -3393,6 +3479,113 @@ export default async function handler(req, res) {
     await updateReferral(r.id, patch);
     const updated = await readReferral(r.id);
     return json(res, { ok: true, referral: updated });
+  }
+
+  /* ---- admin: External mirror workflow (Dec 8). Desk-or-
+     portal-admin gate (the `isAdmin` check above) applies to
+     every one of these — no partner-facing payment or push
+     action exists anywhere else. Review-then-push, per referral,
+     never automatic, never on creation: mirror-review moves a
+     referral awaiting_review (or failed, to retry) to reviewed;
+     mirror-push records the office completing the external-side
+     registration through the referral link (Phase 1 — no API, no
+     browser automation) and returns the handoff; mirror-fail
+     records a refused/failed push. BPC never mirrors. ---- */
+  if (req.method === 'POST' && action === 'mirror-review') {
+    const body = await readBody(req);
+    const r = await readReferral(str(body.referralId, 64));
+    if (!r) return json(res, { ok: false, error: 'not_found' }, 404);
+    if (isBpcReferral(r)) return json(res, { ok: false, error: 'bpc_excluded' }, 403);
+    const m = mirrorOf(r);
+    if (m.state !== 'awaiting_review' && m.state !== 'failed') {
+      return json(res, { ok: false, error: 'invalid_transition', state: m.state }, 409);
+    }
+    m.state = 'reviewed'; m.reviewedAt = new Date().toISOString();
+    await updateReferral(r.id, { externalMirror: m });
+    const updated = await readReferral(r.id);
+    return json(res, { ok: true, referral: updated });
+  }
+  if (req.method === 'POST' && action === 'mirror-push') {
+    const body = await readBody(req);
+    const r = await readReferral(str(body.referralId, 64));
+    if (!r) return json(res, { ok: false, error: 'not_found' }, 404);
+    if (isBpcReferral(r)) return json(res, { ok: false, error: 'bpc_excluded' }, 403);
+    const m = mirrorOf(r);
+    if (m.state === 'pushed') {
+      /* Idempotent: a re-push after a reload is a no-op that
+         returns the same handoff, never a duplicate record. */
+      return json(res, { ok: true, referral: r, handoff: dsHandoff(r), alreadyPushed: true });
+    }
+    if (m.state !== 'reviewed') {
+      return json(res, { ok: false, error: 'not_reviewed', state: m.state }, 409);
+    }
+    m.state = 'pushed'; m.pushedAt = new Date().toISOString();
+    if (body.externalRef !== undefined) m.externalRef = str(body.externalRef, 120);
+    if (body.externalRep !== undefined) m.externalRep = str(body.externalRep, 120);
+    if (body.externalStage !== undefined) m.externalStage = str(body.externalStage, 80);
+    if (body.dcsaStatus !== undefined) m.dcsaStatus = str(body.dcsaStatus, 80);
+    if (body.manifestStatus !== undefined) m.manifestStatus = str(body.manifestStatus, 80);
+    await updateReferral(r.id, { externalMirror: m });
+    const updated = await readReferral(r.id);
+    return json(res, { ok: true, referral: updated, handoff: dsHandoff(updated) });
+  }
+  if (req.method === 'POST' && action === 'mirror-fail') {
+    const body = await readBody(req);
+    const r = await readReferral(str(body.referralId, 64));
+    if (!r) return json(res, { ok: false, error: 'not_found' }, 404);
+    if (isBpcReferral(r)) return json(res, { ok: false, error: 'bpc_excluded' }, 403);
+    const m = mirrorOf(r);
+    if (m.state !== 'reviewed' && m.state !== 'pushed') {
+      return json(res, { ok: false, error: 'invalid_transition', state: m.state }, 409);
+    }
+    m.state = 'failed'; m.lastError = str(body.reason, 500) || 'push failed';
+    await updateReferral(r.id, { externalMirror: m });
+    const updated = await readReferral(r.id);
+    return json(res, { ok: true, referral: updated });
+  }
+  /* ---- admin: review one partner-requested mirror correction.
+     Applied = the value is written onto the referral (the ONLY
+     way a mirrored field changes — through review); rejected =
+     the request is closed without changing anything. The
+     referral's own pipeline/fee state is never touched here, and
+     no payment or payout action exists on this route (Rule 4:
+     fees follow each partner's contract and advance only through
+     the office's existing fee actions). ---- */
+  if (req.method === 'POST' && action === 'review-mirror-change') {
+    const body = await readBody(req);
+    const r = await readReferral(str(body.referralId, 64));
+    if (!r) return json(res, { ok: false, error: 'not_found' }, 404);
+    if (isBpcReferral(r)) return json(res, { ok: false, error: 'bpc_excluded' }, 403);
+    const m = mirrorOf(r);
+    const reqId = str(body.requestId, 64);
+    const idx = m.changeRequests.findIndex(x => x.id === reqId);
+    if (idx < 0) return json(res, { ok: false, error: 'not_found' }, 404);
+    const change = m.changeRequests[idx];
+    if (change.state !== 'requested') {
+      return json(res, { ok: false, error: 'invalid_transition', state: change.state }, 409);
+    }
+    const decision = str(body.decision, 20);
+    if (decision !== 'applied' && decision !== 'rejected') {
+      return json(res, { ok: false, error: 'invalid_decision' }, 400);
+    }
+    const patch = {};
+    if (decision === 'applied') {
+      if (!DS_MIRROR_CHANGE_FIELDS.includes(change.field)) {
+        return json(res, { ok: false, error: 'invalid_field' }, 400);
+      }
+      if (change.field === 'locations' || change.field === 'employees' || change.field === 'yearsRecords') {
+        const raw = String(change.value ?? '').trim();
+        const n = raw === '' ? null : Number(raw);
+        patch[change.field] = Number.isFinite(n) ? n : null;
+      } else {
+        patch[change.field] = String(change.value || '');
+      }
+    }
+    change.state = decision; change.reviewedAt = new Date().toISOString();
+    patch.externalMirror = m;
+    await updateReferral(r.id, patch);
+    const updated = await readReferral(r.id);
+    return json(res, { ok: true, referral: updated, changeRequest: change });
   }
 
   /* ---- admin: set (or clear) the AMOUNT APPROVED on one

@@ -405,6 +405,8 @@ async function ensureTables() {
     `ALTER TABLE contractor_referrals ADD COLUMN IF NOT EXISTS partner_code text NOT NULL DEFAULT ''`,
     `ALTER TABLE contractor_referrals ADD COLUMN IF NOT EXISTS business_city text NOT NULL DEFAULT ''`,
     `ALTER TABLE contractor_referrals ADD COLUMN IF NOT EXISTS business_state text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractor_referrals ADD COLUMN IF NOT EXISTS website text NOT NULL DEFAULT ''`,
+    `ALTER TABLE contractor_referrals ADD COLUMN IF NOT EXISTS external_mirror jsonb`,
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS faststart_webinar_at timestamptz`,
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS cnda_entry1_restatement_objected boolean NOT NULL DEFAULT false`,
     `ALTER TABLE contractors ADD COLUMN IF NOT EXISTS cnda_entry1_restatement_effective_at timestamptz`,
@@ -549,6 +551,53 @@ function parseJsonArray(v) {
   catch { return []; }
 }
 
+
+/* External mirror state (Dec 8, 2026 — the portal-to-external-system
+   match): one jsonb column holding the review/push workflow state
+   plus the external-side values the office records on read-back.
+   States: awaiting_review -> reviewed -> pushed, with failed as
+   the office-recorded failure branch (failed -> reviewed to
+   retry). Change requests ride inside the same object: a partner
+   may REQUEST a correction to a mirrored profile field; the
+   office reviews it (applied/rejected). Nothing edits a mirrored
+   record directly. Parsed defensively — anything missing falls
+   back to "awaiting review". */
+const DS_MIRROR_STATES = ['awaiting_review', 'reviewed', 'pushed', 'failed'];
+function defaultMirrorState() {
+  return {
+    state: 'awaiting_review', reviewedAt: null, pushedAt: null,
+    externalRef: '', externalRep: '', externalStage: '',
+    dcsaStatus: '', manifestStatus: '', lastError: '', changeRequests: []
+  };
+}
+function parseMirrorState(v) {
+  const base = defaultMirrorState();
+  const p = parseAnswers(v);
+  if (!p || typeof p !== 'object') return base;
+  const reqs = Array.isArray(p.changeRequests)
+    ? p.changeRequests.filter(x => x && typeof x === 'object')
+    : [];
+  return {
+    state: DS_MIRROR_STATES.includes(p.state) ? p.state : 'awaiting_review',
+    reviewedAt: p.reviewedAt || null,
+    pushedAt: p.pushedAt || null,
+    externalRef: String(p.externalRef || ''),
+    externalRep: String(p.externalRep || ''),
+    externalStage: String(p.externalStage || ''),
+    dcsaStatus: String(p.dcsaStatus || ''),
+    manifestStatus: String(p.manifestStatus || ''),
+    lastError: String(p.lastError || ''),
+    changeRequests: reqs.map(x => ({
+      id: String(x.id || ''),
+      field: String(x.field || ''),
+      value: x.value === undefined ? '' : x.value,
+      requestedBy: String(x.requestedBy || ''),
+      requestedAt: x.requestedAt || null,
+      state: x.state === 'applied' || x.state === 'rejected' ? x.state : 'requested',
+      reviewedAt: x.reviewedAt || null
+    }))
+  };
+}
 function rowToReferral(r) {
   if (!r) return null;
   return {
@@ -576,7 +625,9 @@ function rowToReferral(r) {
     attributionStatus: r.attribution_status || 'credited',
     partnerCode: r.partner_code || '',
     businessCity: r.business_city || '',
-    businessState: r.business_state || ''
+    businessState: r.business_state || '',
+    website: r.website || '',
+    externalMirror: parseMirrorState(r.external_mirror)
   };
 }
 
@@ -1017,7 +1068,8 @@ export async function updateReferral(id, patch) {
     locations: 'locations', employees: 'employees', systems: 'systems', yearsRecords: 'years_records',
     pipelineStatus: 'pipeline_status', questionnaireSubmissionId: 'questionnaire_submission_id',
     pipelineNote: 'pipeline_note', pipelineUpdatedAt: 'pipeline_updated_at',
-    approvedAmount: 'approved_amount', approvedAt: 'approved_at', deskStaffBand: 'desk_staff_band'
+    approvedAmount: 'approved_amount', approvedAt: 'approved_at', deskStaffBand: 'desk_staff_band',
+    website: 'website', businessCity: 'business_city', businessState: 'business_state'
   };
   for (const [k, col] of Object.entries(map)) {
     if (patch[k] !== undefined) { params.push(patch[k]); sets.push(`${col} = $${params.length}`); }
@@ -1029,6 +1081,10 @@ export async function updateReferral(id, patch) {
   if (patch.pipelineHistory !== undefined) {
     params.push(patch.pipelineHistory ? JSON.stringify(patch.pipelineHistory) : null);
     sets.push(`pipeline_history = $${params.length}`);
+  }
+  if (patch.externalMirror !== undefined) {
+    params.push(patch.externalMirror ? JSON.stringify(patch.externalMirror) : null);
+    sets.push(`external_mirror = $${params.length}`);
   }
   if (!sets.length) return false;
   params.push(id);

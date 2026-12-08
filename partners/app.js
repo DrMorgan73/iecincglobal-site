@@ -70,6 +70,17 @@
       admin_pending_review: 'Pending review',
       admin_done_registered: 'Partner registered — invitation email sent.', admin_registered_no_email: 'Partner registered, but the invitation email failed — use Send invitation email on the record to retry.',
       admin_action_failed: 'That action did not go through',
+      ds_title: 'External match', ds_mirror_state: 'External mirror', ds_state_awaiting: 'Awaiting review', ds_state_reviewed: 'Reviewed', ds_state_pushed: 'Pushed', ds_state_failed: 'Push failed',
+      ds_review: 'Mark reviewed', ds_push: 'Push', ds_fail: 'Mark push failed', ds_fail_reason: 'Reason (optional)', ds_push_ref: 'External reference (optional)',
+      ds_push_note: 'The office completes the external registration through the IEC referral link (the external system has no API — nothing is written automatically); this click records the push.',
+      ds_bpc_note: 'Boston Pain Center never mirrors externally.',
+      ds_deal_amount: 'Deal amount', ds_stage: 'External stage', ds_stage_reading: 'External equivalent (IEC reading)', ds_stage_recorded: 'External stage (recorded externally)', ds_lock_note: 'Locked: the DCSA is signed',
+      ds_rep: 'External rep', ds_lead_source: 'Lead source', ds_lead_details: 'Lead source details', ds_seller_contacts: 'Seller contacts', ds_main: 'Main',
+      ds_website: 'Website', ds_next_steps: 'Next steps', ds_industry: 'Industry', ds_location: 'Location', ds_staff: 'Staff', ds_years: 'Years in business', ds_systems: 'Systems',
+      ds_dcsa_status: 'DCSA status', ds_manifest_status: 'Manifest status', ds_recordings: 'Recordings', ds_activity: 'Activity timeline',
+      ds_in_external: 'Mirrored', ds_awaiting_review: 'Awaiting review',
+      ds_change_title: 'Requested corrections', ds_change_none: 'No corrections requested.', ds_change_field: 'Field', ds_change_value: 'New value', ds_change_requested: 'Requested', ds_change_apply: 'Apply', ds_change_reject: 'Reject',
+      ds_field_website: 'Website', ds_field_businessCity: 'City', ds_field_businessState: 'State', ds_field_locations: 'Locations', ds_field_employees: 'Employees', ds_field_systems: 'Systems', ds_field_yearsRecords: 'Years of records',
       welcome: 'Welcome', status: 'Status',
       agreement: 'Referral Agreement', nda: 'NDA', signed: 'signed', pending: 'pending',
       frozen_paused: 'Your portal is paused. This is a read-only view of your clients — nothing can be added or changed while paused.',
@@ -316,6 +327,17 @@
       admin_pending_review: 'Revisiones pendientes',
       admin_done_registered: 'Socio registrado — correo de invitación enviado.', admin_registered_no_email: 'Socio registrado, pero el correo de invitación falló — use Enviar correo de invitación en el registro para reintentarlo.',
       admin_action_failed: 'Esa acción no se completó',
+      ds_title: 'Coincidencia externa', ds_mirror_state: 'Espejo externo', ds_state_awaiting: 'En espera de revisión', ds_state_reviewed: 'Revisado', ds_state_pushed: 'Enviado', ds_state_failed: 'Envío fallido',
+      ds_review: 'Marcar como revisado', ds_push: 'Enviar', ds_fail: 'Marcar envío fallido', ds_fail_reason: 'Motivo (opcional)', ds_push_ref: 'Referencia externa (opcional)',
+      ds_push_note: 'La oficina completa el registro externo mediante el enlace de referencia de IEC (el sistema externo no tiene API — nada se escribe automáticamente); este clic registra el envío.',
+      ds_bpc_note: 'Boston Pain Center nunca se refleja externamente.',
+      ds_deal_amount: 'Monto del trato', ds_stage: 'Etapa externa', ds_stage_reading: 'Equivalente externo (lectura de IEC)', ds_stage_recorded: 'Etapa externa (registrada externamente)', ds_lock_note: 'Bloqueado: el DCSA está firmado',
+      ds_rep: 'Representante externo', ds_lead_source: 'Fuente del cliente potencial', ds_lead_details: 'Detalles de la fuente', ds_seller_contacts: 'Contactos del vendedor', ds_main: 'Principal',
+      ds_website: 'Sitio web', ds_next_steps: 'Próximos pasos', ds_industry: 'Industria', ds_location: 'Ubicación', ds_staff: 'Personal', ds_years: 'Años en el negocio', ds_systems: 'Sistemas',
+      ds_dcsa_status: 'Estado del DCSA', ds_manifest_status: 'Estado del manifiesto', ds_recordings: 'Grabaciones', ds_activity: 'Historial de actividad',
+      ds_in_external: 'Reflejado', ds_awaiting_review: 'En espera de revisión',
+      ds_change_title: 'Correcciones solicitadas', ds_change_none: 'No hay correcciones solicitadas.', ds_change_field: 'Campo', ds_change_value: 'Nuevo valor', ds_change_requested: 'Solicitado', ds_change_apply: 'Aplicar', ds_change_reject: 'Rechazar',
+      ds_field_website: 'Sitio web', ds_field_businessCity: 'Ciudad', ds_field_businessState: 'Estado', ds_field_locations: 'Ubicaciones', ds_field_employees: 'Empleados', ds_field_systems: 'Sistemas', ds_field_yearsRecords: 'Años de registros',
       welcome: 'Bienvenido', status: 'Estado',
       agreement: 'Acuerdo de Referidos', nda: 'NDA', signed: 'firmado', pending: 'pendiente',
       frozen_paused: 'Su portal está en pausa. Esta es una vista de solo lectura de sus clientes: nada puede agregarse ni cambiarse durante la pausa.',
@@ -727,6 +749,52 @@
       'Activity: ' + activity(p.channelActivity)
     ].join('\n');
   }
+
+  /* ---- External match (Dec 8, 2026): the IEC record shown
+     beside its external equivalent. The stage map reads the
+     external deal stages exactly as they appear on the live
+     external referral list (Dec 8: "Discovery Booked",
+     "Manifest Prep", "Manifest Review", "DCSA + Manifest Sent",
+     "Offer Accepted"). A null entry means no equivalent was
+     observed for that IEC stage — shown as "—", never guessed.
+     "DCSA + Manifest Sent" has no IEC equivalent at all, so it
+     can only appear as a stage recorded from the external system
+     itself. The fee pipeline (registered → agreement_signed →
+     license_closed → fee_paid) has NO external equivalent:
+     the external payout is a separate schedule and is never
+     synced (mirror design §5). Boston Pain Center never
+     mirrors. ---- */
+  var DS_STAGE_MAP = {
+    added: null, questionnaire_sent: null,
+    questionnaire_answered: 'Discovery Booked', assessment_done: 'Discovery Booked',
+    cnda_sent: 'Manifest Prep', cnda_signed: 'Manifest Prep', ready_to_register: 'Manifest Prep',
+    registered: 'Manifest Prep', intake_review: 'Manifest Prep',
+    valuation_packaging: 'Manifest Review', presented: 'Manifest Review',
+    buyer_diligence: 'Manifest Review', offer_received: 'Offer Accepted', negotiating_terms: 'Offer Accepted',
+    license_sent: 'Offer Accepted', license_signed: 'Offer Accepted', data_delivery: 'Offer Accepted',
+    acceptance_review: 'Offer Accepted', awaiting_payment: 'Offer Accepted', deal_closed: 'Offer Accepted'
+  };
+  var DS_MIRROR_LABELS = { awaiting_review: 'ds_state_awaiting', reviewed: 'ds_state_reviewed', pushed: 'ds_state_pushed', failed: 'ds_state_failed' };
+  function dsMirrorOf(r) {
+    var m = (r && r.externalMirror) || {};
+    return { state: m.state || 'awaiting_review', reviewedAt: m.reviewedAt || null, pushedAt: m.pushedAt || null,
+      externalRef: m.externalRef || '', externalRep: m.externalRep || '', externalStage: m.externalStage || '',
+      dcsaStatus: m.dcsaStatus || '', manifestStatus: m.manifestStatus || '', lastError: m.lastError || '',
+      changeRequests: Array.isArray(m.changeRequests) ? m.changeRequests : [] };
+  }
+  function isBpcReferral(r) { return /boston pain/i.test(String((r && r.businessName) || '')); }
+  function dsStageFor(r) {
+    /* A stage recorded from the external system itself wins;
+       otherwise the IEC pipeline stage is shown beside its
+       external equivalent — the IEC stage itself is never
+       overwritten. */
+    var m = dsMirrorOf(r);
+    if (m.externalStage) return { label: m.externalStage, recorded: true };
+    var mapped = DS_STAGE_MAP[r.pipelineStatus || 'added'];
+    return { label: mapped || null, recorded: false };
+  }
+  function dsVal(v) { return (v === null || v === undefined || v === '') ? '—' : String(v); }
+  function dsRow(label, value) { return '<tr><td>' + esc(label) + '</td><td>' + value + '</td></tr>'; }
   /* The agreement line the portal shows back to the partner —
      the acceptance of record (version + exact time) when he
      accepted in-portal; the office-recorded line when the
@@ -1022,6 +1090,14 @@
     var activeCount = partners.filter(function (p) { return p.status === 'active'; }).length;
     var feesEarned = 0, feesPaid = 0;
     partners.forEach(function (p) { var ft = p.feeTotals || {}; feesEarned += Number(ft.earned) || 0; feesPaid += Number(ft.paid) || 0; });
+    /* Mirror coverage, same rule as the referral count: revoked
+       partners' referrals are not in-program, so they count
+       nowhere — not in Referrals, not here either. */
+    var revokedIds = {};
+    partners.forEach(function (p) { if (p.status === 'revoked') revokedIds[p.id] = true; });
+    var mirrorLive = referrals.filter(function (r) { return !revokedIds[r.contractorId]; });
+    var inDsCount = mirrorLive.filter(function (r) { return dsMirrorOf(r).state === 'pushed'; }).length;
+    var awaitingCount = mirrorLive.filter(function (r) { return dsMirrorOf(r).state === 'awaiting_review'; }).length;
 
     function abtn(act, id, label, cls) {
       return '<button class="pp-btn pp-btn-small ' + (cls || '') + '" data-act="' + act + '"' + (id ? ' data-id="' + esc(id) + '"' : '') + '>' + esc(label) + '</button>';
@@ -1030,6 +1106,62 @@
       return p.username
         ? esc(t('admin_username')) + ': ' + esc(p.username) + ' · ' + esc(p.credentialsSet ? t('admin_pw_set') : t('admin_pw_unset'))
         : '—';
+    }
+    function dsAdminCard(r) {
+      var m = dsMirrorOf(r);
+      var bpc = isBpcReferral(r);
+      var st = dsStageFor(r);
+      var stageCell = esc(st.label || '—') + ' <span class="pp-sub">(' + esc(st.recorded ? t('ds_stage_recorded') : t('ds_stage_reading')) + ')</span>';
+      if (m.dcsaStatus === 'Signed') stageCell += ' · ' + esc(t('ds_lock_note'));
+      var stateCell = esc(t(DS_MIRROR_LABELS[m.state] || 'ds_state_awaiting'));
+      if (m.reviewedAt) stateCell += ' · ' + esc(fmtDate(m.reviewedAt));
+      if (m.pushedAt) stateCell += ' · ' + esc(fmtDate(m.pushedAt));
+      if (m.state === 'failed' && m.lastError) stateCell += ' · ' + esc(m.lastError);
+      var contacts = esc(r.ownerName || '—') + (r.ownerEmail ? ' · ' + esc(r.ownerEmail) : '') + ' · ' + esc(t('ds_main'));
+      var activity = (r.pipelineHistory || []).map(function (h) {
+        return '<div>' + esc(fmtDate(h.at)) + ' — ' + esc(stageLabel(h.status)) + (h.note ? ' · ' + esc(h.note) : '') + '</div>';
+      }).join('') || '—';
+      var rows = '';
+      rows += dsRow(t('ds_mirror_state'), stateCell);
+      rows += dsRow(t('ds_deal_amount'), '—');
+      rows += dsRow(t('ds_stage'), stageCell);
+      rows += dsRow(t('ds_rep'), esc(dsVal(m.externalRep)));
+      rows += dsRow(t('ds_lead_source'), '—');
+      rows += dsRow(t('ds_lead_details'), 'Mohammed Morgan');
+      rows += dsRow(t('ds_seller_contacts'), contacts);
+      rows += dsRow(t('ds_website'), r.website ? '<a href="' + esc(r.website) + '">' + esc(r.website) + '</a>' : '—');
+      rows += dsRow(t('ds_next_steps'), esc(dsVal(r.pipelineNote)));
+      rows += dsRow(t('ds_industry'), esc(dsVal(r.industry ? indLabel(r.industry) : '')));
+      rows += dsRow(t('ds_location'), esc(dsVal([r.businessCity, r.businessState].filter(Boolean).join(', '))));
+      rows += dsRow(t('ds_staff'), esc(dsVal(r.employees)));
+      rows += dsRow(t('ds_years'), esc(dsVal(r.yearsRecords)));
+      rows += dsRow(t('ds_systems'), esc(dsVal(r.systems)));
+      rows += dsRow(t('ds_dcsa_status'), esc(dsVal(m.dcsaStatus)));
+      rows += dsRow(t('ds_manifest_status'), esc(dsVal(m.manifestStatus)));
+      rows += dsRow(t('ds_recordings'), '—');
+      rows += dsRow(t('ds_activity'), activity);
+      var acts = '';
+      if (!bpc) {
+        if (m.state === 'awaiting_review' || m.state === 'failed') acts += abtn('ds-review', r.id, t('ds_review')) + ' ';
+        if (m.state === 'reviewed') {
+          acts += '<input class="pp-input" id="pp-ds-ref" placeholder="' + esc(t('ds_push_ref')) + '"> ' + abtn('ds-push', r.id, t('ds_push')) + ' ';
+          acts += '<input class="pp-input" id="pp-ds-fail-reason" placeholder="' + esc(t('ds_fail_reason')) + '"> ' + abtn('ds-fail', r.id, t('ds_fail'), 'pp-btn-ghost');
+        }
+      }
+      var reqHtml = '<h3 class="pp-h3">' + esc(t('ds_change_title')) + '</h3>';
+      var reqs = m.changeRequests || [];
+      if (!reqs.length) reqHtml += '<p class="pp-sub">' + esc(t('ds_change_none')) + '</p>';
+      else reqHtml += reqs.map(function (q) {
+        var line = '<div>' + esc(t('ds_change_field')) + ': ' + esc(t('ds_field_' + q.field) || q.field) + ' → ' + esc(String(q.value)) + ' · ' + esc(t('ds_change_requested')) + ' ' + esc(fmtDate(q.requestedAt)) + (q.requestedBy ? ' · ' + esc(q.requestedBy) : '');
+        if (q.state === 'requested') line += ' ' + abtn('ds-change-apply', q.id, t('ds_change_apply')) + ' ' + abtn('ds-change-reject', q.id, t('ds_change_reject'), 'pp-btn-ghost');
+        else line += ' · ' + esc(q.state);
+        return line + '</div>';
+      }).join('');
+      return '<div class="pp-card"><h2 class="pp-h2">' + esc(t('ds_title')) + '</h2>' +
+        '<p class="pp-sub">' + esc(t('ds_push_note')) + '</p>' +
+        (bpc ? '<p class="pp-sub">' + esc(t('ds_bpc_note')) + '</p>' : '') +
+        '<table class="pp-table"><tbody>' + rows + '</tbody></table>' +
+        (acts ? '<div class="pp-actions">' + acts + '</div>' : '') + reqHtml + '</div>';
     }
 
     var body = '';
@@ -1040,7 +1172,9 @@
         statCard(t('admin_referrals'), String(typeof data.overviewReferralCount === 'number' ? data.overviewReferralCount : referrals.length)) +
         statCard(t('admin_fees_earned'), fmtMoney(feesEarned)) +
         statCard(t('admin_fees_paid'), fmtMoney(feesPaid)) +
-        statCard(t('admin_pending_review'), String(partners.filter(function (pp) { return pp.channelReview === 'pending'; }).length)) + '</div>' +
+        statCard(t('admin_pending_review'), String(partners.filter(function (pp) { return pp.channelReview === 'pending'; }).length)) +
+        statCard(t('ds_in_external'), String(inDsCount)) +
+        statCard(t('ds_awaiting_review'), String(awaitingCount)) + '</div>' +
         '<div class="pp-card"><h2 class="pp-h2">' + esc(t('admin_recent')) + '</h2>' +
         (referrals.length ? '<table class="pp-table"><tbody>' + referrals.slice(0, 8).map(function (r) {
           var p = byPartner[r.contractorId] || {};
@@ -1229,16 +1363,17 @@
           '<div class="pp-actions"><label class="pp-label">' + esc(t('admin_set_approved')) + '</label>' +
           '<input class="pp-input" id="pp-approved-amount" type="number" min="0" step="0.01">' +
           abtn('r-set-amount', r.id, t('admin_save_amount')) + ' ' + abtn('r-clear-amount', r.id, t('admin_clear_amount'), 'pp-btn-ghost') + '</div>' +
+          dsAdminCard(r) +
           '</div>';
       } else {
         var referralRows = referrals.map(function (r) {
           var p = byPartner[r.contractorId] || {};
           return '<tr><td>' + esc(r.businessName) + '</td><td>' + esc(p.name || '') + (p.company ? ' · ' + esc(p.company) : '') + '</td>' +
-            '<td>' + esc(r.pipelineStatus || 'added') + '</td><td>' + esc(r.status || 'registered') + '</td>' +
+            '<td>' + esc(r.pipelineStatus || 'added') + '</td><td>' + esc(r.status || 'registered') + '</td><td>' + esc(t(DS_MIRROR_LABELS[dsMirrorOf(r).state] || 'ds_state_awaiting')) + '</td>' +
             '<td>' + fmtMoney(r.feeAmount) + '</td><td>' + fmtDate(r.createdAt) + '</td><td>' + abtn('r-view', r.id, t('admin_view')) + '</td></tr>';
         }).join('');
         body = referrals.length
-          ? '<div class="pp-card pp-card-table"><table class="pp-table"><thead><tr><th>' + esc(t('admin_col_business')) + '</th><th>' + esc(t('admin_col_partner')) + '</th><th>' + esc(t('admin_col_stage')) + '</th><th>' + esc(t('admin_col_fee_status')) + '</th><th>' + esc(t('col_fee')) + '</th><th>' + esc(t('col_date')) + '</th><th></th></tr></thead><tbody>' + referralRows + '</tbody></table></div>'
+          ? '<div class="pp-card pp-card-table"><table class="pp-table"><thead><tr><th>' + esc(t('admin_col_business')) + '</th><th>' + esc(t('admin_col_partner')) + '</th><th>' + esc(t('admin_col_stage')) + '</th><th>' + esc(t('admin_col_fee_status')) + '</th><th>' + esc(t('ds_mirror_state')) + '</th><th>' + esc(t('col_fee')) + '</th><th>' + esc(t('col_date')) + '</th><th></th></tr></thead><tbody>' + referralRows + '</tbody></table></div>'
           : '<div class="pp-card"><p class="pp-sub">' + esc(t('admin_no_referrals')) + '</p></div>';
         if (holds.length) {
           body += '<h2 class="pp-h2">' + esc(t('admin_holds')) + '</h2><div class="pp-card pp-card-table"><table class="pp-table"><tbody>' +
@@ -1443,6 +1578,10 @@
           return;
         }
         if (act === 'r-clear-amount') { adminPost('set-approved-amount', { referralId: id, amount: null }, t('admin_done')); return; }
+        if (act === 'ds-review') { adminPost('mirror-review', { referralId: id }, t('admin_done')); return; }
+        if (act === 'ds-push') { var refEl = document.getElementById('pp-ds-ref'); adminPost('mirror-push', { referralId: id, externalRef: refEl ? refEl.value : '' }, t('admin_done')); return; }
+        if (act === 'ds-fail') { var reasonEl = document.getElementById('pp-ds-fail-reason'); adminPost('mirror-fail', { referralId: id, reason: reasonEl ? reasonEl.value : '' }, t('admin_done')); return; }
+        if (act === 'ds-change-apply' || act === 'ds-change-reject') { adminPost('review-mirror-change', { referralId: state.adminReferralId, requestId: id, decision: act === 'ds-change-apply' ? 'applied' : 'rejected' }, t('admin_done')); return; }
         if (act === 'h-credit') { adminPost('resolve-hold', { holdId: id, decision: 'credit' }, t('admin_done')); return; }
         if (act === 'h-dismiss') { adminPost('resolve-hold', { holdId: id, decision: 'dismiss' }, t('admin_done')); return; }
         if (act === 'm-view') {
