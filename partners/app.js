@@ -1283,7 +1283,15 @@
         if (p.status === 'active') acts += ' ' + abtn('p-pause', p.id, t('admin_pause'), 'pp-btn-ghost') + ' ' + abtn('p-revoke', p.id, t('admin_revoke'), 'pp-btn-ghost');
         if (p.status === 'paused') acts += ' ' + abtn('p-resume', p.id, t('admin_resume')) + ' ' + abtn('p-revoke', p.id, t('admin_revoke'), 'pp-btn-ghost');
         if (p.status === 'revoked') acts += ' ' + abtn('p-reactivate', p.id, t('admin_reactivate'));
-        if (p.status === 'invited' && !p.activatedAt) acts += ' ' + abtn('p-delete', p.id, t('admin_delete'), 'pp-btn-ghost');
+        /* Dec 8, 2026 — all-test cleanup: Delete also shows on a
+           REVOKED record when it is test-marked (the word "test"
+           in the name or company — the same rule as the
+           endpoint; the email is not part of the marker, since
+           every .test address would match). A revoked real
+           partner, an active partner and the IEC admin account
+           never get the button; the endpoint refuses them too. */
+        var isTestRec = /\btest\b/i.test([p.name || '', p.company || ''].join(' '));
+        if ((p.status === 'invited' && !p.activatedAt) || (p.status === 'revoked' && isTestRec)) acts += ' ' + abtn('p-delete', p.id, t('admin_delete'), 'pp-btn-ghost');
         if (p.clientLink) acts += ' ' + abtn('p-copy-client', p.id, t('admin_copy_client'), 'pp-btn-ghost');
         if (p.inviteLink) acts += ' ' + abtn('p-copy-invite', p.id, t('admin_copy_invite'), 'pp-btn-ghost');
         /* Channel card (Dec 8, 2026 — the review gate + the

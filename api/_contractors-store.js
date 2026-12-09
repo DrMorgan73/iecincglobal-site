@@ -1147,13 +1147,22 @@ export async function deleteClientClaim(id) {
 /* Delete a contractor row outright (Dec 6, 2026 — test-record
    cleanup): used ONLY by the Desk-authenticated
    admin-delete-contractor action, which itself refuses anything
-   but a never-activated, invited record. No partner-facing or
-   public path ever deletes. */
+   but a never-activated, invited record or a revoked test
+   record. No partner-facing or public path ever deletes.
+   Dec 8, 2026 — all-test cleanup: the contractor's own rows go
+   with it (referrals, link holds, client CNDA records, tax
+   form) so no orphaned test data survives — there is no foreign
+   key between the tables, so the cascade is explicit here.
+   Returns the number of referrals deleted with the record. */
 export async function deleteContractor(id) {
   if (!contractorsDbConfigured()) return false;
   await ensureTables();
+  const refs = await neonQuery(`DELETE FROM contractor_referrals WHERE contractor_id = $1 RETURNING id`, [id]);
+  await neonQuery(`DELETE FROM contractor_link_holds WHERE contractor_id = $1`, [id]);
+  await neonQuery(`DELETE FROM client_cnda_records WHERE contractor_id = $1`, [id]);
+  await neonQuery(`DELETE FROM contractor_tax_forms WHERE contractor_id = $1`, [id]);
   await neonQuery(`DELETE FROM contractors WHERE id = $1`, [id]);
-  return true;
+  return refs.length;
 }
 
 /* ---------------------------------------------------------------- */

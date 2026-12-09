@@ -46,8 +46,20 @@ function neonSql(query, params) {
   const q = query.replace(/\s+/g, ' ').trim();
   if (/^CREATE TABLE IF NOT EXISTS/.test(q)) return { rows: [] };
   if (/^ALTER TABLE/.test(q)) return { rows: [] };
-  let m = q.match(/^DELETE FROM (\w+) WHERE (\w+) = \$(\d+)$/);
-  if (m) { TABLES[m[1]].delete(params[Number(m[3]) - 1]); return { rows: [] }; }
+  /* DELETE removes the rows matching the WHERE column (Dec 8,
+     2026 — the all-test cleanup: deleting a contractor cascades
+     to its referrals, holds, CNDA records and tax form, and the
+     referral delete counts what went via RETURNING). A table the
+     mock does not seed yet behaves as empty. */
+  let m = q.match(/^DELETE FROM (\w+) WHERE (\w+) = \$(\d+)(?: RETURNING (.+))?$/);
+  if (m) {
+    const table = TABLES[m[1]] || (TABLES[m[1]] = new Map());
+    const removed = [];
+    for (const [k, row] of [...table.entries()]) {
+      if (String(row[m[2]]) === String(params[Number(m[3]) - 1])) { table.delete(k); removed.push(row); }
+    }
+    return { rows: m[4] ? removed : [] };
+  }
   m = q.match(/^INSERT INTO (\w+) \(([^)]+)\) VALUES \(([^)]+)\)/);
   if (m) {
     const [, table, colsRaw, valsRaw] = m;

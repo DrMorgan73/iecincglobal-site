@@ -57,6 +57,21 @@ function neonSql(query, params) {
   const q = query.replace(/\s+/g, ' ').trim();
   if (/^CREATE TABLE IF NOT EXISTS/.test(q)) return { rows: [] };
   if (/^ALTER TABLE/.test(q)) return { rows: [] };
+  /* DELETE actually removes the matching rows (Dec 8, 2026 —
+     the all-test cleanup needs the store cascade testable:
+     deleting a contractor removes its referrals, holds, CNDA
+     records and tax form). RETURNING hands back the removed
+     rows, so DELETE ... RETURNING id counts what went. */
+  const dm = q.match(/^DELETE FROM (\w+) WHERE (\w+) = \$(\d+)(?: RETURNING (.+))?$/);
+  if (dm) {
+    const [, table, col, idx, returning] = dm;
+    const val = String(params[Number(idx) - 1]);
+    const removed = [];
+    for (const [k, row] of [...TABLES[table].entries()]) {
+      if (String(row[col]) === val) { TABLES[table].delete(k); removed.push(row); }
+    }
+    return { rows: returning ? removed : [] };
+  }
   if (/^DELETE FROM/.test(q)) return { rows: [] };
   let m = q.match(/^INSERT INTO (\w+) \(([^)]+)\) VALUES \(([^)]+)\)/);
   if (m) {
@@ -429,6 +444,75 @@ console.log('refusals — partner and anonymous sessions get nothing');
   }
 }
 
+/* ================= admin delete — revoked test records go, everything else stays refused ================= */
+console.log('admin delete — revoked test records go (with their referrals), everything else stays refused');
+{
+  const overviewBaseline = async () => {
+    const o = await call('GET', 'admin-overview', { cookie: S });
+    return { count: o.payload.overviewReferralCount, earned: (o.payload.contractors || []).reduce((s, c) => s + ((c.feeTotals || {}).earned || 0), 0) };
+  };
+  const base = await overviewBaseline();
+  // A revoked test record shaped like the live TEST AUDIT 2026-11-21: signed, activated, then revoked,
+  // holding one license_closed referral with the $6,480 test fee (3% of $216,000 Owner Gross).
+  const testRevokedId = crypto.randomUUID();
+  await storeMod.createContractor({ id: testRevokedId, email: 'test-audit-2026-11-21@example.test', name: 'TEST AUDIT 2026-11-21', company: 'TEST AUDIT 2026-11-21 LLC', activationTokenHash: '', source: 'public-signup' });
+  await storeMod.updateContractor(testRevokedId, { status: 'revoked', ndaStatus: 'signed', agreementStatus: 'signed', activatedAt: new Date().toISOString() });
+  const testRefId = crypto.randomUUID();
+  await storeMod.createReferral({ id: testRefId, contractorId: testRevokedId, businessName: 'Test Biz LLC', ownerName: 'Test Owner', ownerEmail: 'owner@testbiz.test', industry: 'retail' });
+  let r = await call('POST', 'advance-referral', { cookie: S, body: { referralId: testRefId, status: 'agreement_signed' } });
+  check('test referral advances to agreement_signed', r.statusCode === 200, r.payload);
+  r = await call('POST', 'advance-referral', { cookie: S, body: { referralId: testRefId, status: 'license_closed', ownerGross: 216000 } });
+  check('test referral closes with the $6,480 test fee (3% of $216,000)', r.statusCode === 200 && r.payload.referral.feeAmount === 6480, r.payload);
+  const mid = await overviewBaseline();
+  check('before delete: the revoked test fee stays out of the rollup and the count', mid.count === base.count && mid.earned === base.earned, { base, mid });
+
+  r = await call('POST', 'admin-delete-contractor', { cookie: S, body: { contractorId: testRevokedId, confirm: true } });
+  check('delete revoked test record -> 200, one referral went with it', r.statusCode === 200 && r.payload.ok === true && r.payload.deletedReferrals === 1, r.payload);
+  check('test record is gone', !(await storeMod.readContractorById(testRevokedId)), '');
+  check('test referral is gone with the record', !(await storeMod.readReferral(testRefId)), '');
+  const after = await overviewBaseline();
+  check('after delete: counts and earnings are back to the pre-test baseline', after.count === base.count && after.earned === base.earned, { base, after });
+
+  // A revoked REAL partner stays refused.
+  const realRevokedId = crypto.randomUUID();
+  await storeMod.createContractor({ id: realRevokedId, email: 'real-revoked@example.test', name: 'Real Revoked', company: 'Real Revoked LLC', activationTokenHash: '', source: 'office-invite' });
+  await storeMod.updateContractor(realRevokedId, { status: 'revoked', ndaStatus: 'signed', agreementStatus: 'signed', activatedAt: new Date().toISOString() });
+  r = await call('POST', 'admin-delete-contractor', { cookie: S, body: { contractorId: realRevokedId, confirm: true } });
+  check('delete revoked REAL partner -> 409 refused', r.statusCode === 409 && r.payload.error === 'refused', r.payload);
+  check('revoked real partner is still there', !!(await storeMod.readContractorById(realRevokedId)), '');
+
+  // An ACTIVE test-marked record stays refused.
+  const activeTestId = crypto.randomUUID();
+  await storeMod.createContractor({ id: activeTestId, email: 'test-active@example.test', name: 'TEST ACTIVE', company: 'TEST ACTIVE LLC', activationTokenHash: '', source: 'office-invite' });
+  await storeMod.updateContractor(activeTestId, { status: 'active', ndaStatus: 'signed', agreementStatus: 'signed', activatedAt: new Date().toISOString() });
+  r = await call('POST', 'admin-delete-contractor', { cookie: S, body: { contractorId: activeTestId, confirm: true } });
+  check('delete ACTIVE test record -> 409 refused', r.statusCode === 409 && r.payload.error === 'refused', r.payload);
+  check('active test record is still there', !!(await storeMod.readContractorById(activeTestId)), '');
+
+  // The IEC admin account stays refused.
+  r = await call('POST', 'admin-delete-contractor', { cookie: S, body: { contractorId: adminId, confirm: true } });
+  check('delete the admin account -> 403 forbidden', r.statusCode === 403 && r.payload.error === 'forbidden', r.payload);
+
+  // Missing confirm / unknown id.
+  r = await call('POST', 'admin-delete-contractor', { cookie: S, body: { contractorId: invitedId } });
+  check('delete without confirm -> 400 confirm_required', r.statusCode === 400 && r.payload.error === 'confirm_required', r.payload);
+  r = await call('POST', 'admin-delete-contractor', { cookie: S, body: { contractorId: 'no-such-id', confirm: true } });
+  check('delete unknown id -> 404 not_found', r.statusCode === 404 && r.payload.error === 'not_found', r.payload);
+
+  // Partner + anonymous sessions get nothing.
+  const pLogin2 = await call('POST', 'login', { cookie: null, body: { username: 'partner.p', password: PARTNER_PW } });
+  const PS2 = sessionOf(pLogin2);
+  r = await call('POST', 'admin-delete-contractor', { cookie: PS2, body: { contractorId: realRevokedId, confirm: true } });
+  check('partner session refused on delete', r.statusCode === 401 || r.statusCode === 403, r.statusCode);
+  r = await call('POST', 'admin-delete-contractor', { cookie: null, body: { contractorId: realRevokedId, confirm: true } });
+  check('anonymous refused on delete', r.statusCode === 401, r.statusCode);
+
+  // The invited, never-activated path still works (the Dec 6 behavior).
+  r = await call('POST', 'admin-delete-contractor', { cookie: S, body: { contractorId: invitedId, confirm: true } });
+  check('delete invited never-activated record -> 200, no referrals with it', r.statusCode === 200 && r.payload.ok === true && r.payload.deletedReferrals === 0, r.payload);
+  check('invited record is gone', !(await storeMod.readContractorById(invitedId)), '');
+}
+
 /* ================= External mirror — review-then-push, change workflow, scoping ================= */
 console.log('External mirror — review-then-push, change workflow, partner scoping, BPC excluded');
 {
@@ -623,11 +707,12 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
   const partnerRevoked = { id: 'p3', name: 'Revoked R', company: 'R LLC', email: 'r@x.test', phone: '', status: 'revoked', ndaStatus: 'signed', agreementStatus: 'signed', agreementSignedAt: '2026-11-06T00:00:00.000Z', username: 'Revoked.R', credentialsSet: true, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-04T00:00:00.000Z', clientLink: '', inviteLink: '' };
   const partnerInvited = { id: 'p4', name: 'Invited I', company: 'I LLC', email: 'i@x.test', phone: '', status: 'invited', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: '', credentialsSet: false, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-07T00:00:00.000Z', clientLink: '', inviteLink: 'https://partners.iecincglobal.com/join/CODE4', channelReview: 'pending', industry: '', location: '', staffCount: null, yearsInBusiness: null, systems: [], sellerContacts: [], leadSource: '', leadSourceDetails: '', nextSteps: '', dealAmount: null, dealStage: '', channelRep: '', dcsaStatus: '', dcsaDate: null, dcsaFee: null, dcsaLegalNameStatus: '', dcsaNameMismatch: false, manifestStatus: '', manifestLink: '', channelPushedAt: null, channelRef: '', channelActivity: [{ at: '2026-11-07T00:00:00.000Z', event: 'registered' }] };
   const partnerReviewed = { id: 'p6', name: 'Reviewed R', company: 'R LLC', email: 'rr@x.test', phone: '617-555-0111', status: 'invited', ndaStatus: 'pending', agreementStatus: 'pending', agreementSignedAt: null, username: '', credentialsSet: false, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-08T00:00:00.000Z', clientLink: '', inviteLink: 'https://partners.iecincglobal.com/join/CODE6', channelReview: 'reviewed', industry: 'Healthcare & medical', location: 'USA', staffCount: 43, yearsInBusiness: 25, systems: ['CRM', 'Email'], sellerContacts: [{ name: 'Second Contact', title: 'Operations', email: 'second@x.test', phone: '617-555-0101' }], leadSource: 'Partner referral', leadSourceDetails: 'Mohammed Morgan', nextSteps: 'Send the DCSA.', dealAmount: null, dealStage: '', channelRep: '', dcsaStatus: '', dcsaDate: null, dcsaFee: null, dcsaLegalNameStatus: '', dcsaNameMismatch: false, manifestStatus: '', manifestLink: '', channelPushedAt: null, channelRef: '', channelActivity: [{ at: '2026-11-08T00:00:00.000Z', event: 'registered' }, { at: '2026-11-08T01:00:00.000Z', event: 'reviewed' }] };
+  const partnerRevokedTest = { id: 'p7', name: 'TEST PICTURE', company: 'TEST PICTURE LLC', email: 'test-picture@example.test', phone: '', status: 'revoked', ndaStatus: 'signed', agreementStatus: 'signed', agreementSignedAt: '2026-11-06T00:00:00.000Z', username: 'Test.Picture', credentialsSet: true, feeTotals: { earned: 0, paid: 0, outstanding: 0 }, createdAt: '2026-11-05T00:00:00.000Z', clientLink: '', inviteLink: '' };
   const refRow = { id: 'r1', contractorId: 'p1', businessName: 'Client Biz', ownerName: 'Olive Owner', ownerEmail: 'olive@biz.test', website: 'https://clientbiz.test', businessCity: 'Boston', businessState: 'MA', employees: 43, yearsRecords: 25, systems: 'Accounting, CRM, Email', pipelineStatus: 'added', status: 'registered', feeAmount: null, approvedAmount: null, expectedGross: 300000, createdAt: '2026-11-02T00:00:00.000Z', externalMirror: { state: 'awaiting_review', reviewedAt: null, pushedAt: null, externalRef: '', externalRep: 'Anna Sofia', externalStage: '', dcsaStatus: '', manifestStatus: '', lastError: '', changeRequests: [{ id: 'mc-1', field: 'website', value: 'https://clientbiz-new.test', requestedBy: 'Partner P', requestedAt: '2026-12-08T00:00:00.000Z', state: 'requested', reviewedAt: null }] } };
   const refRowRevoked = { id: 'r2', contractorId: 'p3', businessName: 'Revoked Client', ownerName: 'Rex Revoked', ownerEmail: 'rex@revoked.test', pipelineStatus: 'added', status: 'registered', feeAmount: null, approvedAmount: null, createdAt: '2026-11-03T00:00:00.000Z' };
   const hold1 = { id: 'h1', contractorId: 'p1', businessName: 'Held Biz LLC', ownerName: 'Hank Held', ownerEmail: 'hank@heldbiz.test' };
   const hold2 = { id: 'h2', contractorId: 'p1', businessName: 'Dismiss Biz LLC', ownerName: 'Dee Miss', ownerEmail: 'dee@dismiss.test' };
-  const overview = () => ({ ok: true, contractors: [JSON.parse(JSON.stringify(partnerRow)), JSON.parse(JSON.stringify(partnerPaused)), JSON.parse(JSON.stringify(partnerRevoked)), JSON.parse(JSON.stringify(partnerInvited)), JSON.parse(JSON.stringify(partnerReviewed))], referrals: [JSON.parse(JSON.stringify(refRow)), JSON.parse(JSON.stringify(refRowRevoked))], overviewReferralCount: 1, overviewForecast: { pipelineValue: 300000, projectedFees: 8000, referralCount: 1, withValue: 1, byPartner: [{ contractorId: 'p1', name: 'Partner P', company: 'P LLC', referralCount: 1, withValue: 1, pipelineValue: 300000, projectedFees: 8000 }], byStage: [{ stage: 'added', referralCount: 1, withValue: 1, pipelineValue: 300000, projectedFees: 8000 }] }, claims: [], linkHolds: [JSON.parse(JSON.stringify(hold1)), JSON.parse(JSON.stringify(hold2))], pipeline: PIPELINE, channelReferralLink: 'https://datasupply.ai/r/D0LK2U5V' });
+  const overview = () => ({ ok: true, contractors: [JSON.parse(JSON.stringify(partnerRow)), JSON.parse(JSON.stringify(partnerPaused)), JSON.parse(JSON.stringify(partnerRevoked)), JSON.parse(JSON.stringify(partnerInvited)), JSON.parse(JSON.stringify(partnerReviewed)), JSON.parse(JSON.stringify(partnerRevokedTest))], referrals: [JSON.parse(JSON.stringify(refRow)), JSON.parse(JSON.stringify(refRowRevoked))], overviewReferralCount: 1, overviewForecast: { pipelineValue: 300000, projectedFees: 8000, referralCount: 1, withValue: 1, byPartner: [{ contractorId: 'p1', name: 'Partner P', company: 'P LLC', referralCount: 1, withValue: 1, pipelineValue: 300000, projectedFees: 8000 }], byStage: [{ stage: 'added', referralCount: 1, withValue: 1, pipelineValue: 300000, projectedFees: 8000 }] }, claims: [], linkHolds: [JSON.parse(JSON.stringify(hold1)), JSON.parse(JSON.stringify(hold2))], pipeline: PIPELINE, channelReferralLink: 'https://datasupply.ai/r/D0LK2U5V' });
   const posts = [];
   let liveOverview = overview();
   const fetchStub = async (url, opts = {}) => {
@@ -810,7 +895,10 @@ console.log('render — the admin dashboard EXECUTES and its buttons fire');
     check('resume fires set-status active and the pause button returns', await clickAct('p-resume', 'p2') && posts.some(x => x.action === 'set-status' && x.body.contractorId === 'p2' && x.body.status === 'active') && rootEl.innerHTML.includes('data-act="p-pause"'), posts);
     check('back to the partners list', await clickAct('p-back') && rootEl.innerHTML.includes('data-act="p-view"'), '');
     check('revoked partner detail offers reactivate', await clickAct('p-view', 'p3') && rootEl.innerHTML.includes('data-act="p-reactivate"'), '');
-    check('reactivate fires and the record returns to invited', await clickAct('p-reactivate', 'p3') && posts.some(x => x.action === 'reactivate' && x.body.contractorId === 'p3') && rootEl.innerHTML.includes('data-act="p-delete"'), posts);
+    check('revoked REAL partner detail offers NO delete', rootEl.innerHTML.includes('Revoked R') && !rootEl.innerHTML.includes('data-act="p-delete"'), '');
+    check('revoked TEST partner detail offers delete', await clickAct('p-back') && await clickAct('p-view', 'p7') && rootEl.innerHTML.includes('data-act="p-delete"'), '');
+    check('delete fires admin-delete-contractor for the revoked test record and it leaves the list', await clickAct('p-delete', 'p7') && posts.some(x => x.action === 'admin-delete-contractor' && x.body.contractorId === 'p7' && x.body.confirm === true) && !rootEl.innerHTML.includes('TEST PICTURE'), posts);
+    check('reactivate fires and the record returns to invited', await clickAct('p-view', 'p3') && await clickAct('p-reactivate', 'p3') && posts.some(x => x.action === 'reactivate' && x.body.contractorId === 'p3') && rootEl.innerHTML.includes('data-act="p-delete"'), posts);
     check('back to the partners list', await clickAct('p-back') && rootEl.innerHTML.includes('data-act="p-view"'), '');
     check('invited partner detail offers delete', await clickAct('p-view', 'p4') && rootEl.innerHTML.includes('data-act="p-delete"'), '');
     check('send invitation fires for the invited partner', await clickAct('p-send-invite', 'p4') && posts.some(x => x.action === 'send-invitation' && x.body.contractorId === 'p4'), posts);

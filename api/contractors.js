@@ -380,6 +380,19 @@ function isAdminAccount(c) {
   return !!c && (c.role || 'partner') === 'admin';
 }
 
+/* A test-marked record (Dec 8, 2026 — the all-test cleanup):
+   the word "test" in the name or company. Word-boundary match,
+   so "Contest" does not count. The email is deliberately NOT
+   part of the marker — every address on the reserved .test
+   domain would match it. The revoked-test delete path below
+   admits ONLY such records — a revoked real partner is never
+   deletable this way. */
+function isTestRecord(c) {
+  if (!c) return false;
+  const hay = [c.name || '', c.company || ''].join(' ');
+  return /\btest\b/i.test(hay);
+}
+
 /* ------------------------------------------------------------------ */
 /* Office notification for a PUBLIC sign-up — same Resend pattern as
    api/questionnaire-submit.js (DEMO_ADMIN_RESEND_API_KEY, sender on
@@ -3029,24 +3042,35 @@ export default async function handler(req, res) {
   /* ---- admin: delete a never-activated contractor record
      (Dec 6, 2026 — test-record cleanup: the live re-audit's
      clearly-marked test signing). Desk session OR portal admin
-     only (the gate above). Guards: the record must exist, still
-     be 'invited', and never activated — an active partner, the
-     IEC admin account, or any record with an activation on file
-     is refused. The caller confirms explicitly (confirm: true)
-     and names the record by id; the response names what was
-     deleted (email + company) for the office record. ---- */
+     only (the gate above). Guards: the record must exist, and
+     either still be 'invited' and never activated, or be a
+     REVOKED test-marked record (Dec 8, 2026 — the all-test
+     cleanup: the six revoked tests could not be deleted before
+     because the old guard admitted invited records only). An
+     active partner, the IEC admin account, or any revoked
+     record that is not test-marked is refused — the office
+     deletes test records only, by name, never by guess. The
+     record's own referrals go with it (the store cascades),
+     so a revoked test referral and its test fee leave with the
+     record; the office rollup never counted them anyway. The
+     caller confirms explicitly (confirm: true) and names the
+     record by id; the response names what was deleted (email +
+     company) and how many referrals went with it, for the
+     office record. ---- */
   if (req.method === 'POST' && action === 'admin-delete-contractor') {
     const body = await readBody(req);
     if (body.confirm !== true) return json(res, { ok: false, error: 'confirm_required' }, 400);
     const target = await readContractorById(str(body.contractorId, 64));
     if (!target) return json(res, { ok: false, error: 'not_found' }, 404);
     if (isAdminAccount(target)) return json(res, { ok: false, error: 'forbidden' }, 403);
-    if (target.status !== 'invited' || target.activatedAt) {
-      return json(res, { ok: false, error: 'refused', message: 'Only a never-activated, invited record can be deleted from here.' }, 409);
+    const neverActivated = target.status === 'invited' && !target.activatedAt;
+    const revokedTest = target.status === 'revoked' && isTestRecord(target);
+    if (!neverActivated && !revokedTest) {
+      return json(res, { ok: false, error: 'refused', message: 'Only a never-activated, invited record or a revoked test record can be deleted from here.' }, 409);
     }
-    await deleteContractor(target.id);
-    console.error(`admin-delete-contractor: deleted ${target.email} (${target.company || target.name || ''}) id ${target.id}`);
-    return json(res, { ok: true, deleted: { id: target.id, email: target.email, company: target.company || '', name: target.name || '' } });
+    const deletedReferrals = await deleteContractor(target.id);
+    console.error(`admin-delete-contractor: deleted ${target.email} (${target.company || target.name || ''}) id ${target.id} referrals ${deletedReferrals}`);
+    return json(res, { ok: true, deleted: { id: target.id, email: target.email, company: target.company || '', name: target.name || '' }, deletedReferrals });
   }
 
   /* ---- admin: register a partner from the portal admin
