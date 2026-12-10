@@ -105,7 +105,6 @@
   .thumbs img{width:100%; aspect-ratio:1; object-fit:cover; border-radius:12px; cursor:pointer;
     border:2px solid transparent; transition:transform .2s ease, border-color .2s ease; display:block;}
   .thumbs img:hover{transform:scale(1.05);}
-  .thumbs img.on{border-color:var(--gold); box-shadow:0 0 0 2px var(--gold-light);}
 
   footer{margin-top:46px; font-family:"Playfair Display", Georgia, serif; font-style:italic;
     font-size:clamp(22px, 3.6vw, 30px); color:var(--burgundy);}
@@ -183,18 +182,16 @@
     dotsBox.appendChild(d);
     var t = document.createElement('img');
     t.src = im.src; t.alt = 'Thumbnail ' + (i+1);
-    if (i === 0) t.className = 'on';
     (function(n){ t.addEventListener('click', function(){ go(n); restart(); }); })(i);
     thumbsBox.appendChild(t);
   }
   var slides = stage.querySelectorAll('.slide'),
-      dots = dotsBox.querySelectorAll('button'),
-      thumbs = thumbsBox.querySelectorAll('img');
+      dots = dotsBox.querySelectorAll('button');
 
   function go(n){
-    slides[idx].classList.remove('active'); dots[idx].classList.remove('on'); thumbs[idx].classList.remove('on');
+    slides[idx].classList.remove('active'); dots[idx].classList.remove('on');
     idx = (n + TOTAL) % TOTAL;
-    slides[idx].classList.add('active'); dots[idx].classList.add('on'); thumbs[idx].classList.add('on');
+    slides[idx].classList.add('active'); dots[idx].classList.add('on');
     counter.textContent = (idx+1) + ' / ' + TOTAL;
   }
   function restart(){ clearInterval(timer); timer = setInterval(function(){ go(idx+1); }, 5000); }
