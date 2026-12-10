@@ -175,7 +175,7 @@
     im.src = 'anniversary/photos/photo-' + String((i % PHOTOS) + 1).padStart(2,'0') + '.jpg';
     im.alt = 'Anniversary photo ' + (i+1);
     s.appendChild(im);
-    stage.insertBefore(s, stage.firstChild.nextSibling); // before arrows
+    stage.insertBefore(s, document.getElementById('prevBtn')); // before arrows, in order 0..21 so slides[idx] is the showing
     var d = document.createElement('button');
     d.setAttribute('aria-label', 'Photo ' + (i+1));
     if (i === 0) d.className = 'on';
