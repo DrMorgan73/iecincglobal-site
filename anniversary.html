@@ -194,7 +194,9 @@
     slides[idx].classList.add('active'); dots[idx].classList.add('on');
     counter.textContent = (idx+1) + ' / ' + TOTAL;
   }
-  function restart(){ clearInterval(timer); var a = document.getElementById('audio'); if (a && !a.paused){ timer = setInterval(function(){ go(idx+1); }, 5000); } }
+  function startShow(){ clearInterval(timer); timer = setInterval(function(){ go(idx+1); }, 5000); }
+  function stopShow(){ clearInterval(timer); }
+  function restart(){ var a = document.getElementById('audio'); if (a && !a.paused){ startShow(); } }
   document.getElementById('prevBtn').addEventListener('click', function(){ go(idx-1); restart(); });
   document.getElementById('nextBtn').addEventListener('click', function(){ go(idx+1); restart(); });
   restart();
@@ -247,9 +249,12 @@
     cur.textContent = fmt(audio.currentTime);
   });
   playBtn.addEventListener('click', function(){
-    if (audio.paused){ audio.play(); playBtn.innerHTML = '&#10074;&#10074;'; playBtn.classList.add('playing'); restart(); }
-    else { audio.pause(); playBtn.innerHTML = '&#9654;'; playBtn.classList.remove('playing'); clearInterval(timer); }
+    if (audio.paused){ audio.play(); playBtn.innerHTML = '&#10074;&#10074;'; playBtn.classList.add('playing'); }
+    else { audio.pause(); playBtn.innerHTML = '&#9654;'; playBtn.classList.remove('playing'); }
   });
+  // start/stop the photo switching on the real playback state (play() is async on iPhone)
+  audio.addEventListener('playing', startShow);
+  audio.addEventListener('pause', stopShow);
   track.addEventListener('click', function(e){
     var r = track.getBoundingClientRect();
     if (audio.duration){ audio.currentTime = ((e.clientX - r.left) / r.width) * audio.duration; }
