@@ -100,17 +100,10 @@
     100%{opacity:0; transform:translate(var(--dx), var(--dy)) scale(1.3) rotate(var(--rot));}
   }
 
-  /* thumbnail strip */
-  .thumbs{display:grid; grid-template-columns:repeat(5, 1fr); gap:12px; max-width:860px; margin:38px auto 0;}
-  .thumbs img{width:100%; aspect-ratio:1; object-fit:cover; border-radius:12px; cursor:pointer;
-    border:2px solid transparent; transition:transform .2s ease, border-color .2s ease; display:block;}
-  .thumbs img:hover{transform:scale(1.05);}
-
   footer{margin-top:46px; font-family:"Playfair Display", Georgia, serif; font-style:italic;
     font-size:clamp(22px, 3.6vw, 30px); color:var(--burgundy);}
   footer .tiny{display:block; margin-top:8px; font-size:15px; font-style:normal; color:#a08a80; letter-spacing:.18em; text-transform:uppercase;}
   @media (max-width:640px){
-    .thumbs{grid-template-columns:repeat(5, 1fr); gap:8px;}
     .stage{aspect-ratio:3/3.4;}
     .nav-arrow{width:42px; height:42px; font-size:20px;}
   }
@@ -151,8 +144,6 @@
     <div id="surprise-msg">Forever &amp; Always &#10084;</div>
   </div>
 
-  <div class="thumbs" id="thumbs"></div>
-
   <footer>With all my love, Mohammed
     <span class="tiny">December 10, 2026</span>
   </footer>
@@ -160,13 +151,12 @@
 
 <script>
 (function(){
-  var TOTAL = 10, idx = 0, timer = null;
+  var TOTAL = 10, idx = 0, timer = null, slideMs = 21700;
   var stage = document.getElementById('stage'),
       dotsBox = document.getElementById('dots'),
-      thumbsBox = document.getElementById('thumbs'),
       counter = document.getElementById('counter');
 
-  // build slides + dots + thumbs
+  // build slides + dots
   for (var i = 0; i < TOTAL; i++){
     var s = document.createElement('div');
     s.className = 'slide' + (i === 0 ? ' active' : '');
@@ -180,10 +170,6 @@
     if (i === 0) d.className = 'on';
     (function(n){ d.addEventListener('click', function(){ go(n); restart(); }); })(i);
     dotsBox.appendChild(d);
-    var t = document.createElement('img');
-    t.src = im.src; t.alt = 'Thumbnail ' + (i+1);
-    (function(n){ t.addEventListener('click', function(){ go(n); restart(); }); })(i);
-    thumbsBox.appendChild(t);
   }
   var slides = stage.querySelectorAll('.slide'),
       dots = dotsBox.querySelectorAll('button');
@@ -194,7 +180,7 @@
     slides[idx].classList.add('active'); dots[idx].classList.add('on');
     counter.textContent = (idx+1) + ' / ' + TOTAL;
   }
-  function startShow(){ clearInterval(timer); timer = setInterval(function(){ go(idx+1); }, 5000); }
+  function startShow(){ clearInterval(timer); timer = setInterval(function(){ go(idx+1); }, slideMs); }
   function stopShow(){ clearInterval(timer); }
   function restart(){ var a = document.getElementById('audio'); if (a && !a.paused){ startShow(); } }
   document.getElementById('prevBtn').addEventListener('click', function(){ go(idx-1); restart(); });
@@ -243,7 +229,11 @@
       dur = document.getElementById('dur'),
       track = document.getElementById('track');
   function fmt(s){ if(!isFinite(s)) return '0:00'; var m = Math.floor(s/60), ss = Math.floor(s%60); return m + ':' + (ss<10?'0':'') + ss; }
-  audio.addEventListener('loadedmetadata', function(){ dur.textContent = fmt(audio.duration); });
+  audio.addEventListener('loadedmetadata', function(){
+    dur.textContent = fmt(audio.duration);
+    // spread the 10 photos across the whole song
+    if (audio.duration && isFinite(audio.duration)){ slideMs = audio.duration * 1000 / TOTAL; }
+  });
   audio.addEventListener('timeupdate', function(){
     if (audio.duration){ fill.style.width = (audio.currentTime / audio.duration * 100) + '%'; }
     cur.textContent = fmt(audio.currentTime);
