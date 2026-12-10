@@ -61,8 +61,15 @@
     cursor:pointer; display:flex; align-items:center; justify-content:center; backdrop-filter:blur(2px);}
   .nav-arrow:hover{background:rgba(122,31,43,.75);}
   .nav-arrow.prev{left:14px;} .nav-arrow.next{right:14px;}
-  .counter{position:absolute; right:16px; bottom:14px; z-index:5; background:rgba(0,0,0,.5); color:#fff;
-    font-size:15px; padding:5px 12px; border-radius:20px; letter-spacing:.12em; font-family:Georgia,serif;}
+  /* song player embedded in the album — overlay bar at the bottom of the photo */
+  .stage-bar{position:absolute; left:0; right:0; bottom:0; z-index:6; display:flex; align-items:center; gap:12px;
+    padding:10px 14px; background:linear-gradient(0deg, rgba(20,5,8,.78), rgba(20,5,8,0)); color:#fff; text-align:left;}
+  .stage-bar .play-btn{width:46px; height:46px; flex:0 0 46px; font-size:19px;}
+  .stage-bar .song-mini{font-family:"Playfair Display", Georgia, serif; font-size:15px; white-space:nowrap;}
+  .stage-bar .track{flex:1; background:rgba(255,255,255,.35);}
+  .stage-bar .track .fill{background:linear-gradient(90deg, #e8c96a, #c9a227);}
+  .stage-bar .time{color:#fff; min-width:86px; font-size:14px;}
+  .stage-bar .count{font-size:14px; letter-spacing:.1em; white-space:nowrap; font-family:Georgia,serif;}
   .dots{display:flex; gap:6px; justify-content:center; margin-top:18px; flex-wrap:wrap;}
   .dots button{width:8px; height:8px; border-radius:50%; border:1.5px solid var(--gold); background:transparent; cursor:pointer; padding:0;}
   .dots button.on{background:var(--gold);}
@@ -75,11 +82,7 @@
   .lyrics .lw.shown{opacity:.72; transform:translateY(0) scale(1) rotate(0);}
   .lyrics .lw.active{opacity:1; color:var(--gold); text-shadow:0 0 18px rgba(201,162,39,.65);}
 
-  /* music player */
-  .player{margin:34px auto 0; max-width:640px; background:var(--cream); border:1.5px solid rgba(176,132,52,.5);
-    border-radius:18px; padding:20px 24px; box-shadow:0 10px 30px rgba(94,20,30,.10);}
-  .player .song{font-size:22px; color:var(--burgundy); font-family:"Playfair Display", Georgia, serif;}
-  .player .song small{display:block; font-size:17px; color:#8a6d2f; font-style:italic; margin-top:2px;}
+  /* music player controls (live inside the photo album now) */
   .controls{display:flex; align-items:center; gap:16px; margin-top:14px;}
   .play-btn{width:58px; height:58px; flex:0 0 58px; border-radius:50%; border:none; cursor:pointer;
     background:radial-gradient(circle at 35% 30%, #d9b45a, var(--gold) 60%, #8a6d2f); color:#fff; font-size:24px;
@@ -114,6 +117,8 @@
   @media (max-width:640px){
     .stage{aspect-ratio:3/3.4;}
     .nav-arrow{width:42px; height:42px; font-size:20px;}
+    .stage-bar{padding:8px 10px; gap:8px;}
+    .stage-bar .song-mini{display:none;}
   }
 </style>
 </head>
@@ -131,22 +136,20 @@
     <!-- slides injected by script -->
     <button class="nav-arrow prev" id="prevBtn" aria-label="Previous photo">&#8249;</button>
     <button class="nav-arrow next" id="nextBtn" aria-label="Next photo">&#8250;</button>
-    <div class="counter" id="counter">1 / 22</div>
+    <div class="stage-bar">
+      <button class="play-btn" id="playBtn" aria-label="Play the song">&#9654;</button>
+      <span class="song-mini">&#1571;&#1581;&#1604;&#1609; &#1585;&#1587;&#1605;&#1577; &middot; Fadel Shaker</span>
+      <div class="track" id="track"><div class="fill" id="fill"></div></div>
+      <div class="time"><span id="cur">0:00</span> / <span id="dur">3:37</span></div>
+      <span class="count" id="counter">1 / 22</span>
+    </div>
+    <audio id="audio" src="anniversary/ahla-rasma.mp3" preload="auto" loop></audio>
   </div>
   <div class="dots" id="dots"></div>
+  <div class="tap-hint">The music and the photos start on their own &mdash; tap the gold button to pause.</div>
 
   <div class="lyrics" id="lyrics" dir="rtl" lang="ar"></div>
 
-  <div class="player">
-    <div class="song">&#1571;&#1581;&#1604;&#1609; &#1585;&#1587;&#1605;&#1577; <small>Fadel Shaker &mdash; our song for today</small></div>
-    <div class="controls">
-      <button class="play-btn" id="playBtn" aria-label="Play the song">&#9654;</button>
-      <div class="track" id="track"><div class="fill" id="fill"></div></div>
-      <div class="time"><span id="cur">0:00</span> / <span id="dur">3:37</span></div>
-    </div>
-    <div class="tap-hint">Press play &mdash; the music and the photos start together.</div>
-    <audio id="audio" src="anniversary/ahla-rasma.mp3" preload="auto" loop></audio>
-  </div>
 
   <div class="surprise">
     <button class="big-heart" id="heartBtn" aria-label="Tap for a surprise">&#10084;</button>
@@ -215,7 +218,7 @@
   function restart(){ var a = document.getElementById('audio'); if (a && !a.paused){ startShow(); } }
   document.getElementById('prevBtn').addEventListener('click', function(){ go(idx-1); restart(); });
   document.getElementById('nextBtn').addEventListener('click', function(){ go(idx+1); restart(); });
-  restart();
+  startShow(); // the show starts the moment the page opens — no tap needed
 
   // title letters fade in one by one
   var h = document.getElementById('title'), txt = h.textContent;
@@ -304,9 +307,24 @@
     if (audio.paused){ audio.play(); playBtn.innerHTML = '&#10074;&#10074;'; playBtn.classList.add('playing'); startShow(); }
     else { audio.pause(); playBtn.innerHTML = '&#9654;'; playBtn.classList.remove('playing'); stopShow(); }
   });
-  // start/stop the photo switching on the tap itself, so the pictures roll even if the song stalls on the phone; 'playing'/'pause' back this up
-  audio.addEventListener('playing', startShow);
-  audio.addEventListener('pause', stopShow);
+  // keep the gold button in step with the real playback state
+  audio.addEventListener('playing', function(){ playBtn.innerHTML = '&#10074;&#10074;'; playBtn.classList.add('playing'); startShow(); });
+  audio.addEventListener('pause', function(){ playBtn.innerHTML = '&#9654;'; playBtn.classList.remove('playing'); stopShow(); });
+  // play the song the moment the page opens; if the phone blocks it, the first tap anywhere starts it
+  (function tryAutoplay(){
+    function armFirstTap(){
+      document.addEventListener('pointerdown', function once(){
+        var q = null;
+        try { q = audio.play(); } catch(e){}
+        if (q && q.then){ q.then(function(){ document.removeEventListener('pointerdown', once); }).catch(function(){}); }
+        else { document.removeEventListener('pointerdown', once); }
+      });
+    }
+    var p = null;
+    try { p = audio.play(); } catch(e){}
+    if (p && p.catch){ p.catch(armFirstTap); }
+    else if (audio.paused){ armFirstTap(); }
+  })();
   track.addEventListener('click', function(e){
     var r = track.getBoundingClientRect();
     if (audio.duration){ audio.currentTime = ((e.clientX - r.left) / r.width) * audio.duration; }
