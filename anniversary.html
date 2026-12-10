@@ -145,7 +145,7 @@
       <div class="time"><span id="cur">0:00</span> / <span id="dur">3:37</span></div>
     </div>
     <div class="tap-hint">Press play &mdash; the music and the photos start together.</div>
-    <audio id="audio" src="anniversary/ahla-rasma.mp3" preload="metadata" loop></audio>
+    <audio id="audio" src="anniversary/ahla-rasma.mp3" preload="auto" loop></audio>
   </div>
 
   <div class="surprise">
@@ -301,10 +301,10 @@
     }
   }
   playBtn.addEventListener('click', function(){
-    if (audio.paused){ audio.play(); playBtn.innerHTML = '&#10074;&#10074;'; playBtn.classList.add('playing'); }
-    else { audio.pause(); playBtn.innerHTML = '&#9654;'; playBtn.classList.remove('playing'); }
+    if (audio.paused){ audio.play(); playBtn.innerHTML = '&#10074;&#10074;'; playBtn.classList.add('playing'); startShow(); }
+    else { audio.pause(); playBtn.innerHTML = '&#9654;'; playBtn.classList.remove('playing'); stopShow(); }
   });
-  // start/stop the photo switching on the real playback state (play() is async on iPhone)
+  // start/stop the photo switching on the tap itself, so the pictures roll even if the song stalls on the phone; 'playing'/'pause' back this up
   audio.addEventListener('playing', startShow);
   audio.addEventListener('pause', stopShow);
   track.addEventListener('click', function(e){
