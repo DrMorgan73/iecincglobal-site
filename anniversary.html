@@ -197,7 +197,7 @@
     slides[idx].classList.add('active'); dots[idx].classList.add('on'); thumbs[idx].classList.add('on');
     counter.textContent = (idx+1) + ' / ' + TOTAL;
   }
-  function restart(){ clearInterval(timer); timer = setInterval(function(){ go(idx+1); }, 6000); }
+  function restart(){ clearInterval(timer); timer = setInterval(function(){ go(idx+1); }, 5000); }
   document.getElementById('prevBtn').addEventListener('click', function(){ go(idx-1); restart(); });
   document.getElementById('nextBtn').addEventListener('click', function(){ go(idx+1); restart(); });
   restart();
