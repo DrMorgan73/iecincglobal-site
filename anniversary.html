@@ -7,7 +7,7 @@
 <title>Happy Anniversary — December 10, 2026</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,500&family=Cormorant+Garamond:ital,wght@0,500;1,500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,500&family=Cormorant+Garamond:ital,wght@0,500;1,500&family=Amiri:wght@400;700&display=swap" rel="stylesheet">
 <style>
   :root{
     --ivory:#fdf8f2; --cream:#faf3e8; --burgundy:#7a1f2b; --burgundy-dark:#5e141e;
@@ -63,9 +63,17 @@
   .nav-arrow.prev{left:14px;} .nav-arrow.next{right:14px;}
   .counter{position:absolute; right:16px; bottom:14px; z-index:5; background:rgba(0,0,0,.5); color:#fff;
     font-size:15px; padding:5px 12px; border-radius:20px; letter-spacing:.12em; font-family:Georgia,serif;}
-  .dots{display:flex; gap:9px; justify-content:center; margin-top:18px;}
-  .dots button{width:11px; height:11px; border-radius:50%; border:1.5px solid var(--gold); background:transparent; cursor:pointer; padding:0;}
+  .dots{display:flex; gap:6px; justify-content:center; margin-top:18px; flex-wrap:wrap;}
+  .dots button{width:8px; height:8px; border-radius:50%; border:1.5px solid var(--gold); background:transparent; cursor:pointer; padding:0;}
   .dots button.on{background:var(--gold);}
+
+  /* song subtitles — words fly in one by one as they are sung */
+  .lyrics{direction:rtl; min-height:78px; margin:26px auto 0; max-width:860px;
+    font-family:"Amiri", Georgia, serif; font-size:clamp(24px, 4.4vw, 34px); line-height:1.7; color:var(--burgundy);}
+  .lyrics .lw{display:inline-block; opacity:0; margin:0 .14em; transform:translateY(26px) scale(.7) rotate(-5deg);
+    transition:opacity .45s ease, transform .55s cubic-bezier(.2,1.4,.4,1), color .3s ease, text-shadow .3s ease;}
+  .lyrics .lw.shown{opacity:.72; transform:translateY(0) scale(1) rotate(0);}
+  .lyrics .lw.active{opacity:1; color:var(--gold); text-shadow:0 0 18px rgba(201,162,39,.65);}
 
   /* music player */
   .player{margin:34px auto 0; max-width:640px; background:var(--cream); border:1.5px solid rgba(176,132,52,.5);
@@ -117,15 +125,17 @@
   <h1 id="title">Happy Anniversary</h1>
   <div class="rule"><i></i></div>
   <div class="date">December 10, 2026</div>
-  <p class="sub">Ten little moments, one beautiful story.</p>
+  <p class="sub">Twenty-two little moments, one beautiful story.</p>
 
   <div class="stage" id="stage" aria-label="Photo slideshow">
     <!-- slides injected by script -->
     <button class="nav-arrow prev" id="prevBtn" aria-label="Previous photo">&#8249;</button>
     <button class="nav-arrow next" id="nextBtn" aria-label="Next photo">&#8250;</button>
-    <div class="counter" id="counter">1 / 10</div>
+    <div class="counter" id="counter">1 / 22</div>
   </div>
   <div class="dots" id="dots"></div>
+
+  <div class="lyrics" id="lyrics" dir="rtl" lang="ar"></div>
 
   <div class="player">
     <div class="song">&#1571;&#1581;&#1604;&#1609; &#1585;&#1587;&#1605;&#1577; <small>Fadel Shaker &mdash; our song for today</small></div>
@@ -151,7 +161,8 @@
 
 <script>
 (function(){
-  var TOTAL = 10, idx = 0, timer = null, slideMs = 21700;
+  var LYRICS = [[{"w": "إلا", "t": 27.1}, {"w": "وأنا", "t": 28.2}, {"w": "معاك", "t": 29.3}], [{"w": "بحس", "t": 31.0}, {"w": "بروحي", "t": 32.8}, {"w": "طايرة", "t": 34.6}, {"w": "مافيش", "t": 36.8}, {"w": "ولا", "t": 38.6}, {"w": "دمعة", "t": 40.2}, {"w": "حايرة", "t": 41.8}, {"w": "وبلاقيني", "t": 43.6}, {"w": "معاك", "t": 45.2}], [{"w": "إلا", "t": 47.0}, {"w": "وأنا", "t": 47.9}, {"w": "معاك", "t": 48.8}, {"w": "بحس", "t": 49.9}, {"w": "بصدق", "t": 50.9}, {"w": "الكلمة", "t": 51.9}, {"w": "ودمعة", "t": 53.0}, {"w": "حنين", "t": 54.0}, {"w": "وبسمة", "t": 55.0}, {"w": "متعديش", "t": 56.1}, {"w": "أي", "t": 57.0}, {"w": "نسمة", "t": 57.8}, {"w": "إلا", "t": 58.5}, {"w": "وأنا", "t": 59.0}, {"w": "معاك", "t": 59.4}], [{"w": "نسيتني", "t": 59.76}, {"w": "القسوة", "t": 60.84}, {"w": "ديا", "t": 61.4}, {"w": "طلعت", "t": 62.78}, {"w": "الحلو", "t": 63.78}, {"w": "فيا", "t": 64.6}], [{"w": "مفيش", "t": 66.04}, {"w": "أجمل", "t": 66.6}, {"w": "يا", "t": 67.0}, {"w": "عينيا", "t": 67.16}, {"w": "من", "t": 68.2}, {"w": "الحلو", "t": 68.7}, {"w": "اللي", "t": 69.4}, {"w": "جواك", "t": 70.22}], [{"w": "إلا", "t": 71.58}, {"w": "وأنا", "t": 72.86}, {"w": "معاك", "t": 73.6}, {"w": "نسيتني", "t": 75.24}, {"w": "القسوة", "t": 76.22}, {"w": "ديا", "t": 76.8}], [{"w": "طلعت", "t": 78.08}, {"w": "الحلو", "t": 79.14}, {"w": "فيا", "t": 80.0}, {"w": "مفيش", "t": 81.28}, {"w": "أجمل", "t": 82.0}, {"w": "يا", "t": 82.3}, {"w": "عينيا", "t": 82.46}, {"w": "من", "t": 83.5}, {"w": "الحلو", "t": 84.04}, {"w": "اللي", "t": 84.8}, {"w": "جواك", "t": 85.6}], [{"w": "إلا", "t": 96.5}, {"w": "وأنا", "t": 98.0}, {"w": "معاك", "t": 99.5}, {"w": "مبقتش", "t": 101.5}, {"w": "أخاف", "t": 103.5}, {"w": "من", "t": 105.5}, {"w": "بكرة", "t": 107.5}], [{"w": "إلا", "t": 111.46}, {"w": "وأنا", "t": 112.86}, {"w": "معاك", "t": 113.26}], [{"w": "إلا", "t": 114.92}, {"w": "وأنا", "t": 115.34}, {"w": "معاك", "t": 116.1}], [{"w": "والماضي", "t": 118.5}, {"w": "كله", "t": 119.56}, {"w": "ذكرى", "t": 119.92}, {"w": "ولقيت", "t": 121.12}, {"w": "أماني", "t": 122.28}, {"w": "معاك", "t": 122.94}], [{"w": "إلا", "t": 124.52}, {"w": "وأنا", "t": 125.16}, {"w": "معاك", "t": 125.78}], [{"w": "إلا", "t": 127.58}, {"w": "وأنا", "t": 128.24}, {"w": "معاك", "t": 128.64}, {"w": "ألوان", "t": 130.48}, {"w": "الدنيا", "t": 131.52}, {"w": "خدتني", "t": 132.38}], [{"w": "أحلى", "t": 133.54}, {"w": "رسمة", "t": 134.3}, {"w": "رسمتني", "t": 135.08}], [{"w": "نجمة", "t": 136.44}, {"w": "بليلك", "t": 137.26}, {"w": "ضوتني", "t": 138.2}], [{"w": "عرفت", "t": 139.64}, {"w": "الحب", "t": 140.58}, {"w": "معاك", "t": 141.32}], [{"w": "إلا", "t": 142.58}, {"w": "وأنا", "t": 143.68}, {"w": "معاك", "t": 144.38}, {"w": "نسيتني", "t": 145.94}, {"w": "القسوة", "t": 147.0}, {"w": "ديا", "t": 147.6}, {"w": "طلعت", "t": 149.02}, {"w": "الحلو", "t": 150.06}, {"w": "فيا", "t": 150.82}], [{"w": "مفيش", "t": 152.02}, {"w": "أجمل", "t": 152.76}, {"w": "يا", "t": 153.1}, {"w": "عينيا", "t": 153.3}, {"w": "من", "t": 154.2}, {"w": "الحلو", "t": 154.74}, {"w": "اللي", "t": 155.6}, {"w": "جواك", "t": 156.38}], [{"w": "إلا", "t": 157.52}, {"w": "وأنا", "t": 159.04}, {"w": "معاك", "t": 159.78}, {"w": "نسيتني", "t": 161.42}, {"w": "القسوة", "t": 162.36}, {"w": "ديا", "t": 162.9}, {"w": "طلعت", "t": 164.5}, {"w": "الحلو", "t": 165.48}, {"w": "فيا", "t": 166.36}], [{"w": "مفيش", "t": 167.42}, {"w": "أجمل", "t": 168.14}, {"w": "يا", "t": 168.4}, {"w": "عينيا", "t": 168.62}, {"w": "من", "t": 169.6}, {"w": "الحلو", "t": 170.18}, {"w": "اللي", "t": 170.9}, {"w": "جواك", "t": 171.76}], [{"w": "رووح", "t": 179.84}, {"w": "الله", "t": 182.0}], [{"w": "إلا", "t": 197.66}, {"w": "وأنا", "t": 199.06}, {"w": "معاك", "t": 199.76}, {"w": "بحس", "t": 201.0}, {"w": "بروحي", "t": 202.02}, {"w": "طايرة", "t": 203.3}], [{"w": "مافيش", "t": 204.4}, {"w": "ولا", "t": 205.02}, {"w": "دمعة", "t": 205.88}, {"w": "حايرة", "t": 206.28}, {"w": "وبلاقيني", "t": 207.66}, {"w": "معاك", "t": 209.08}], [{"w": "إلا", "t": 210.6}, {"w": "وأنا", "t": 211.36}, {"w": "معاك", "t": 212.02}]];
+  var TOTAL = 22, PHOTOS = 10, idx = 0, timer = null, slideMs = 10000;
   var stage = document.getElementById('stage'),
       dotsBox = document.getElementById('dots'),
       counter = document.getElementById('counter');
@@ -161,7 +172,7 @@
     var s = document.createElement('div');
     s.className = 'slide' + (i === 0 ? ' active' : '');
     var im = document.createElement('img');
-    im.src = 'anniversary/photos/photo-' + String(i+1).padStart(2,'0') + '.jpg';
+    im.src = 'anniversary/photos/photo-' + String((i % PHOTOS) + 1).padStart(2,'0') + '.jpg';
     im.alt = 'Anniversary photo ' + (i+1);
     s.appendChild(im);
     stage.insertBefore(s, stage.firstChild.nextSibling); // before arrows
@@ -179,6 +190,25 @@
     idx = (n + TOTAL) % TOTAL;
     slides[idx].classList.add('active'); dots[idx].classList.add('on');
     counter.textContent = (idx+1) + ' / ' + TOTAL;
+    burstAtStage();
+  }
+  // little burst of hearts + sparkles on every photo change (the effect)
+  function burstAtStage(){
+    var r = stage.getBoundingClientRect();
+    var cx = r.left + r.width / 2, cy = r.top + r.height * 0.62;
+    for (var k = 0; k < 8; k++){
+      var b = document.createElement('span');
+      b.className = 'burst-heart'; b.textContent = (k % 3 === 0) ? '\u2726' : '\u2764';
+      var ang = (Math.PI * 2 * k) / 8 + Math.random() * .5, dist = 60 + Math.random() * 110;
+      b.style.left = cx + 'px'; b.style.top = cy + 'px';
+      b.style.fontSize = (14 + Math.random() * 18) + 'px';
+      b.style.color = (k % 3 === 0) ? '#c9a227' : '#b08434';
+      b.style.setProperty('--dx', Math.cos(ang) * dist + 'px');
+      b.style.setProperty('--dy', (Math.sin(ang) * dist - 90) + 'px');
+      b.style.setProperty('--rot', (Math.random() * 120 - 60) + 'deg');
+      document.body.appendChild(b);
+      (function(el){ setTimeout(function(){ el.remove(); }, 2700); })(b);
+    }
   }
   function startShow(){ clearInterval(timer); timer = setInterval(function(){ go(idx+1); }, slideMs); }
   function stopShow(){ clearInterval(timer); }
@@ -231,13 +261,45 @@
   function fmt(s){ if(!isFinite(s)) return '0:00'; var m = Math.floor(s/60), ss = Math.floor(s%60); return m + ':' + (ss<10?'0':'') + ss; }
   audio.addEventListener('loadedmetadata', function(){
     dur.textContent = fmt(audio.duration);
-    // spread the 10 photos across the whole song
-    if (audio.duration && isFinite(audio.duration)){ slideMs = audio.duration * 1000 / TOTAL; }
   });
   audio.addEventListener('timeupdate', function(){
     if (audio.duration){ fill.style.width = (audio.currentTime / audio.duration * 100) + '%'; }
     cur.textContent = fmt(audio.currentTime);
+    syncLyrics();
   });
+  audio.addEventListener('seeked', syncLyrics);
+
+  // song subtitles — words fly in one by one, timed to the singing
+  var lyricsBox = document.getElementById('lyrics'), curLine = -1, lineSpans = [];
+  function renderLine(n){
+    curLine = n; lyricsBox.innerHTML = ''; lineSpans = [];
+    if (n < 0 || n >= LYRICS.length) return;
+    LYRICS[n].forEach(function(wd){
+      var sp = document.createElement('span');
+      sp.className = 'lw'; sp.textContent = wd.w;
+      lyricsBox.appendChild(sp); lineSpans.push(sp);
+    });
+  }
+  function syncLyrics(){
+    var t = audio.currentTime, line = -1;
+    for (var i = 0; i < LYRICS.length; i++){
+      if (LYRICS[i][0].t <= t + 0.05) line = i; else break;
+    }
+    if (line >= 0){
+      var last = LYRICS[line][LYRICS[line].length - 1].t;
+      var next = (line + 1 < LYRICS.length) ? LYRICS[line + 1][0].t : Infinity;
+      if (t > last + 3 && t < next - 0.5) line = -1; // instrumental gap: hide the line
+    }
+    if (line !== curLine) renderLine(line);
+    if (line >= 0){
+      var active = -1;
+      LYRICS[line].forEach(function(wd, k){
+        if (t >= wd.t){ lineSpans[k].classList.add('shown'); active = k; }
+        else lineSpans[k].classList.remove('shown');
+      });
+      lineSpans.forEach(function(sp, k){ sp.classList.toggle('active', k === active); });
+    }
+  }
   playBtn.addEventListener('click', function(){
     if (audio.paused){ audio.play(); playBtn.innerHTML = '&#10074;&#10074;'; playBtn.classList.add('playing'); }
     else { audio.pause(); playBtn.innerHTML = '&#9654;'; playBtn.classList.remove('playing'); }
