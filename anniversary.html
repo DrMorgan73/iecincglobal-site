@@ -141,7 +141,7 @@
       <div class="track" id="track"><div class="fill" id="fill"></div></div>
       <div class="time"><span id="cur">0:00</span> / <span id="dur">3:37</span></div>
     </div>
-    <div class="tap-hint">Press play and let the photos drift by.</div>
+    <div class="tap-hint">Press play &mdash; the music and the photos start together.</div>
     <audio id="audio" src="anniversary/ahla-rasma.mp3" preload="metadata" loop></audio>
   </div>
 
@@ -194,7 +194,7 @@
     slides[idx].classList.add('active'); dots[idx].classList.add('on');
     counter.textContent = (idx+1) + ' / ' + TOTAL;
   }
-  function restart(){ clearInterval(timer); timer = setInterval(function(){ go(idx+1); }, 5000); }
+  function restart(){ clearInterval(timer); var a = document.getElementById('audio'); if (a && !a.paused){ timer = setInterval(function(){ go(idx+1); }, 5000); } }
   document.getElementById('prevBtn').addEventListener('click', function(){ go(idx-1); restart(); });
   document.getElementById('nextBtn').addEventListener('click', function(){ go(idx+1); restart(); });
   restart();
@@ -247,8 +247,8 @@
     cur.textContent = fmt(audio.currentTime);
   });
   playBtn.addEventListener('click', function(){
-    if (audio.paused){ audio.play(); playBtn.innerHTML = '&#10074;&#10074;'; playBtn.classList.add('playing'); }
-    else { audio.pause(); playBtn.innerHTML = '&#9654;'; playBtn.classList.remove('playing'); }
+    if (audio.paused){ audio.play(); playBtn.innerHTML = '&#10074;&#10074;'; playBtn.classList.add('playing'); restart(); }
+    else { audio.pause(); playBtn.innerHTML = '&#9654;'; playBtn.classList.remove('playing'); clearInterval(timer); }
   });
   track.addEventListener('click', function(e){
     var r = track.getBoundingClientRect();
