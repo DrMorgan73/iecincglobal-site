@@ -15,14 +15,19 @@
    middleware.js / api/desk-login.js use (HMAC-SHA256 over
    "<user>.<exp>", DESK_SESSION_SECRET). No session → 401.
 
-   HOW CONTROL WORKS: each live asset's demo keeps its provisioning.js
-   store as the single source of truth (the same file its portal gate
-   reads). This function reads and edits those files through the
-   GitHub Contents API — byte-preserving inserts and single-field
-   status flips, one retry on a sha conflict — exactly the pattern
-   the assets' own /api/demo-provision endpoints shipped with. A
-   commit triggers the asset's redeploy, which is what enforces the
-   new status. Activation emails go through Resend from the
+   HOW CONTROL WORKS: each live asset's demo keeps its provisioning
+   store as the single source of truth (the same store its portal
+   gate reads). Four assets keep the public provisioning.js file;
+   MEDEXEC moved to the server-side JSON registry (M-1 fix,
+   2026-12-09 — { version, accounts } in the private repo
+   DrMorgan73/medexec-demo-registry, never served to browsers).
+   This function reads and edits those stores through the GitHub
+   Contents API — byte-preserving inserts and single-field status
+   flips on the JS stores, JSON round-trips on the registry, one
+   retry on a sha conflict — exactly the pattern the assets' own
+   /api/demo-provision endpoints shipped with. A commit triggers
+   the asset's redeploy, which is what enforces the new status.
+   Activation emails go through Resend from the
    onboarding sender with the asset's ORG signature (no personal
    name), mirroring the assets' own activation emails: one-time link,
    signer sets their own password, links do not expire — control is
@@ -243,12 +248,18 @@ const ASSETS = [
     id: "medexec",
     name: "MEDEXEC",
     live: true,
-    repo: "DrMorgan73/medexec-site",
-    path: "demo/provisioning.js",
+    /* M-1 fix (2026-12-09): MEDEXEC no longer keeps a public
+       provisioning.js. Its demo accounts live in the private
+       server-side JSON registry; the Office token for this entry
+       must be scoped to that repo (DEMO_ADMIN_GITHUB_TOKEN_MEDEXEC).
+       Sibling assets keep format "js" (the default) until they get
+       the same fix. */
+    format: "json",
+    repo: "DrMorgan73/medexec-demo-registry",
+    path: "demo-registry.json",
     tokenEnv: "DEMO_ADMIN_GITHUB_TOKEN_MEDEXEC",
     activationBase: "https://getmedexec.com/demo/activate/?token=",
     portalUrl: "https://getmedexec.com/demo/",
-    liveUrl: "https://getmedexec.com/demo/provisioning.js",
     from: "MEDEXEC Demo Portal <onboarding@resend.dev>",
     /* NDA-first invite: the public signing route the invite email
        sends people to, and whether a signing there provisions the
@@ -560,6 +571,56 @@ function setStatusInSource(source, email, newStatus) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Registry formats — MEDEXEC (M-1 fix, 2026-12-09) vs the JS stores */
+/* ------------------------------------------------------------------ */
+
+/* The JSON registry is the same account list in a different skin:
+   { version: 1, accounts: [...] }. It lives in a private repo and
+   is read/written ONLY by serverless functions, never served to
+   browsers. The JS stores keep their byte-preserving edits above;
+   the registry round-trips through JSON (the registry is a
+   machine-managed document — no hand comments to preserve). */
+function parseRegistry(source) {
+  const doc = JSON.parse(String(source || ""));
+  if (!doc || typeof doc !== "object" || !Array.isArray(doc.accounts)) {
+    throw new Error("registry_parse_failed");
+  }
+  return doc.accounts;
+}
+
+function parseStore(asset, source) {
+  return asset.format === "json" ? parseRegistry(source) : parseProvisioning(source);
+}
+
+function insertIntoStore(asset, source, entry) {
+  if (asset.format !== "json") return insertEntry(source, entry);
+  const doc = JSON.parse(String(source || ""));
+  if (!doc || typeof doc !== "object" || !Array.isArray(doc.accounts)) {
+    throw new Error("registry_parse_failed");
+  }
+  doc.accounts.push(entry);
+  return JSON.stringify(doc, null, 2) + "\n";
+}
+
+function setStatusInStore(asset, source, email, newStatus) {
+  if (asset.format !== "json") return setStatusInSource(source, email, newStatus);
+  const doc = JSON.parse(String(source || ""));
+  if (!doc || typeof doc !== "object" || !Array.isArray(doc.accounts)) {
+    throw new Error("registry_parse_failed");
+  }
+  const entry = doc.accounts.find(a => String(a.email || "").toLowerCase() === String(email).toLowerCase());
+  if (!entry) throw new Error("entry_not_found");
+  entry.status = newStatus;
+  return JSON.stringify(doc, null, 2) + "\n";
+}
+
+/* An empty registry document — the store a fresh private repo
+   starts from, and what a missing registry file reads as. */
+function emptyRegistry() {
+  return JSON.stringify({ version: 1, accounts: [] }, null, 2) + "\n";
+}
+
+/* ------------------------------------------------------------------ */
 /* GitHub Contents API (each asset's repo is its demo user store)      */
 /* ------------------------------------------------------------------ */
 
@@ -578,6 +639,13 @@ async function ghGetFile(asset, token) {
     `https://api.github.com/repos/${asset.repo}/contents/${asset.path}`,
     { headers: ghHeaders(token) }
   );
+  /* A JSON registry that does not exist yet reads as empty (a fresh
+     private repo starts with no file); a missing JS store is a
+     real failure — those files have existed since the asset went
+     live. */
+  if (r.status === 404 && asset.format === "json") {
+    return { source: emptyRegistry(), sha: null };
+  }
   if (!r.ok) throw new Error(`github_get_${r.status}`);
   const data = await r.json();
   const source = Buffer.from(String(data.content || ""), "base64").toString("utf8");
@@ -585,18 +653,21 @@ async function ghGetFile(asset, token) {
 }
 
 async function ghPutFile(asset, token, sha, source, message) {
+  const body = {
+    message,
+    content: Buffer.from(source, "utf8").toString("base64"),
+    committer: asset.committer,
+    author: asset.committer
+  };
+  /* sha omitted on a create (no prior file) — GitHub rejects a
+     sha for a file that does not exist. */
+  if (sha) body.sha = sha;
   const r = await fetch(
     `https://api.github.com/repos/${asset.repo}/contents/${asset.path}`,
     {
       method: "PUT",
       headers: ghHeaders(token),
-      body: JSON.stringify({
-        message,
-        sha,
-        content: Buffer.from(source, "utf8").toString("base64"),
-        committer: asset.committer,
-        author: asset.committer
-      })
+      body: JSON.stringify(body)
     }
   );
   if (!r.ok) {
@@ -615,7 +686,7 @@ async function mutateStore(asset, plan) {
   const token = process.env[asset.tokenEnv] || "";
   for (let attempt = 0; attempt < 2; attempt++) {
     const { source, sha } = await ghGetFile(asset, token);
-    const list = parseProvisioning(source);
+    const list = parseStore(asset, source);
     const step = plan(list, source);
     if (!step.write) return step.result;
     try {
@@ -632,7 +703,7 @@ async function mutateStore(asset, plan) {
 async function readStore(asset) {
   const token = process.env[asset.tokenEnv] || "";
   const { source } = await ghGetFile(asset, token);
-  return parseProvisioning(source);
+  return parseStore(asset, source);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1189,7 +1260,7 @@ async function actionStatus(res, body) {
       const previous = String(entry.status || "").toLowerCase();
       if (previous === target) return { result: { previous, changed: false, name: entry.name || "" } };
       return {
-        write: setStatusInSource(source, email, target),
+        write: setStatusInStore(asset, source, email, target),
         message: `IEC Office: set ${email} on ${asset.name} to ${target}`,
         result: { previous, changed: true, name: entry.name || "" }
       };
@@ -1316,7 +1387,7 @@ async function actionMarkNdaSigned(res, body, operator) {
             return { result: { created: false, status: String(nowEntry.status || "invited").toLowerCase() } };
           }
           return {
-            write: insertEntry(source, {
+            write: insertIntoStore(asset, source, {
               email, name: entryName, token, status: "invited", issuedAt: easternIso(new Date())
             }),
             message: `IEC Office: invite ${email} to ${asset.name} demo (NDA marked signed — paper agreement)`,
@@ -1422,6 +1493,11 @@ export const _internals = {
   parseProvisioning,
   insertEntry,
   setStatusInSource,
+  parseRegistry,
+  parseStore,
+  insertIntoStore,
+  setStatusInStore,
+  emptyRegistry,
   buildMatrix,
   buildActivationEmail,
   buildNdaEmail,

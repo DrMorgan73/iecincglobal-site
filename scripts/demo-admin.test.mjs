@@ -5,6 +5,10 @@
    GitHub, Resend, and the live-file poll. No real GitHub writes,
    no real emails.
 
+   MEDEXEC (M-1 fix, 2026-12-09): the Office store for medexec is
+   the JSON registry, built below from the live JS fixture — the
+   JS file is the migration input, not the store.
+
    Run: node scripts/demo-admin.test.mjs   (exit 1 on any failure) */
 
 import crypto from "node:crypto";
@@ -66,7 +70,7 @@ const textRes = (status, text) => ({
 });
 
 const GH = {
-  medexec: "https://api.github.com/repos/DrMorgan73/medexec-site/contents/demo/provisioning.js",
+  medexec: "https://api.github.com/repos/DrMorgan73/medexec-demo-registry/contents/demo-registry.json",
   insnap: "https://api.github.com/repos/drmohdmorgan-del/insnap-job-engine/contents/public/demo/provisioning.js",
   curavia: "https://api.github.com/repos/DrMorgan73/getcuravia-site/contents/demo/provisioning.js",
   insnapp: "https://api.github.com/repos/drmohdmorgan-del/inssnap-del/contents/apps/web/public/demo/provisioning.js",
@@ -87,12 +91,21 @@ globalThis.fetch = async (url, opts = {}) => {
       const store = stores[id];
       if ((opts.method || "GET") === "PUT") {
         const body = JSON.parse(opts.body);
-        if (body.sha !== store.sha) return jsonRes(409, { message: "sha mismatch" });
+        /* A create sends no sha (store.sha null); an update must
+           carry the current sha. A PUT to a missing file creates
+           it — only a GET on a missing file answers 404. */
+        if (body.sha !== store.sha && !(body.sha == null && store.sha == null)) {
+          return jsonRes(409, { message: "sha mismatch" });
+        }
+        store.missing = false;
         store.source = Buffer.from(body.content, "base64").toString("utf8");
         store.sha = `sha-${id}-${++store.puts}`;
         store.lastMessage = body.message;
         return jsonRes(200, { content: { sha: store.sha } });
       }
+      /* A missing file (fresh private registry repo) answers 404,
+         which the handler reads as an empty registry. */
+      if (store.missing) return jsonRes(404, { message: "Not Found" });
       return jsonRes(200, {
         sha: store.sha,
         content: Buffer.from(store.source, "utf8").toString("base64")
@@ -161,6 +174,11 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /* ---------------- 1. parse all five real stores ---------------- */
 console.log("parse + matrix (pure)");
 const medList = X.parseProvisioning(FIXTURES.medexec);
+/* MEDEXEC (M-1 fix): the Office store is the JSON registry built
+   from the same accounts — the JS file above is the migration
+   input. From here on the mock medexec store holds the registry. */
+const medexecRegistry = JSON.stringify({ version: 1, accounts: medList }, null, 2) + "\n";
+stores.medexec.source = medexecRegistry;
 const insList = X.parseProvisioning(FIXTURES.insnap);
 const curList = X.parseProvisioning(FIXTURES.curavia);
 const napList = X.parseProvisioning(FIXTURES.insnapp);
@@ -244,6 +262,35 @@ const flippedNap = X.setStatusInSource(FIXTURES.insnapp, "drmohdmorgan@gmail.com
 ok(flippedNap.replace('status: "paused"', 'status: "invited"') === FIXTURES.insnapp,
   "status flip is byte-preserving on the insnapp store too");
 
+/* MEDEXEC JSON registry (M-1 fix): the same accounts, the new skin. */
+console.log("medexec registry (pure)");
+ok(X.parseRegistry(medexecRegistry).length === base.medexec,
+  "medexec JSON registry parses (migration input preserved, same count)");
+ok(JSON.parse(medexecRegistry).version === 1, "registry carries version 1");
+ok(X.parseRegistry(X.emptyRegistry()).length === 0, "empty registry parses to zero accounts");
+const regInserted = X.insertIntoStore({ format: "json" }, medexecRegistry, newEntry);
+ok(X.parseRegistry(regInserted).length === base.medexec + 1, "registry insert adds exactly one account");
+ok(JSON.parse(regInserted).version === 1, "registry insert keeps the version field");
+ok(X.parseRegistry(regInserted).some(a => a.email === "pure@test.example" && a.token === "a".repeat(48)),
+  "registry insert keeps the new entry's fields");
+const regFlipped = X.setStatusInStore({ format: "json" }, medexecRegistry, "drmohdmorgan@gmail.com", "paused");
+ok(X.parseRegistry(regFlipped).find(a => a.email === "drmohdmorgan@gmail.com").status === "paused",
+  "registry status flip lands");
+ok(X.parseRegistry(regFlipped).length === base.medexec, "registry status flip adds no account");
+let regThrew = false;
+try { X.setStatusInStore({ format: "json" }, medexecRegistry, "nobody@example.com", "paused"); }
+catch (e) { regThrew = e.message === "entry_not_found"; }
+ok(regThrew, "registry status flip on a missing email throws entry_not_found");
+ok(X.parseStore({ format: "json" }, medexecRegistry).length === base.medexec &&
+   X.parseStore({}, FIXTURES.insnap).length === base.insnap,
+  "parseStore dispatches by format (json vs js default)");
+ok(X.ASSETS.find(a => a.id === "medexec").format === "json" &&
+   X.ASSETS.find(a => a.id === "medexec").repo === "DrMorgan73/medexec-demo-registry" &&
+   X.ASSETS.find(a => a.id === "medexec").path === "demo-registry.json",
+  "registry: MEDEXEC points at the private JSON registry, not the public file");
+ok(X.ASSETS.filter(a => a.id !== "medexec").every(a => !a.format || a.format === "js"),
+  "registry: the four sibling assets keep the JS format");
+
 /* ---------------- 3. auth ---------------- */
 console.log("auth");
 let r = await call({ action: "list" }, null);
@@ -282,7 +329,7 @@ r = await call({ action: "invite", asset: "medexec", email: "Test.Person@Example
 ok(r.status === 200 && r.body.ndaSent === true && r.body.emailed === true && r.body.state === "nda_sent",
   "invite records nda_sent + emails the NDA");
 ok(stores.medexec.puts === medPutsBeforeNda, "invite makes NO GitHub commit (provisioning is the asset side's job now)");
-ok(X.parseProvisioning(stores.medexec.source).length === base.medexec, "no provisioning entry was created by the invite");
+ok(X.parseRegistry(stores.medexec.source).length === base.medexec, "no provisioning entry was created by the invite");
 ok(sentEmails.length === 1 && sentEmails[0].to[0] === "test.person@example.com", "one email, to the invitee");
 ok(sentEmails[0].from === "MEDEXEC Demo Portal <onboarding@resend.dev>", "From is the Resend onboarding sender");
 ok(sentEmails[0].subject.includes("confidentiality agreement"), "subject names the NDA step");
@@ -328,7 +375,7 @@ const flipEntry = {
   email: "test.person@example.com", name: "Test Person",
   token: "b".repeat(48), status: "invited", issuedAt: "2026-11-05T07:00:00-05:00"
 };
-stores.medexec.source = X.insertEntry(stores.medexec.source, flipEntry);
+stores.medexec.source = X.insertIntoStore({ format: "json" }, stores.medexec.source, flipEntry);
 stores.medexec.puts++;
 r = await call({ action: "list" });
 const flippedRow = r.body.matrix.find(row => row.email === "test.person@example.com");
@@ -586,6 +633,30 @@ ok(sentEmails.length === blobEmailsBefore, "and no email went out");
 process.env.BLOB_READ_WRITE_TOKEN = "blob-test-token";
 r = await call({ action: "invite", asset: "medexec", email: "nobleb@example.com", name: "No Blob" });
 ok(r.body.ndaSent === true && r.body.emailed === true, "invite recovers once the store is configured");
+
+/* ---------------- 14. MEDEXEC registry: fresh private repo ---------------- */
+console.log("medexec registry (fresh repo)");
+const savedMedexec = { source: stores.medexec.source, sha: stores.medexec.sha, puts: stores.medexec.puts };
+stores.medexec = { source: null, sha: null, puts: 0, missing: true };
+r = await call({ action: "list" });
+ok(r.status === 200 && r.body.accounts.medexec.length === 0,
+  "missing registry file reads as an empty store (fresh private repo)");
+ok(r.body.assets.find(a => a.id === "medexec").configured === true,
+  "missing file is not a misconfiguration — the token is set");
+r = await call({ action: "mark-nda-signed", asset: "medexec", email: "fresh@example.com", name: "Fresh Person", basis: "paper", signedDate: "2026-12-09" });
+ok(r.status === 200 && r.body.ndaSigned === true && r.body.provisioning === "provisioned" && r.body.state === "invited",
+  "mark-nda-signed provisions into the empty registry");
+ok(stores.medexec.puts === 1 && stores.medexec.sha !== null,
+  "the first registry commit is a CREATE (no sha sent) and lands a sha");
+ok(X.parseRegistry(stores.medexec.source).length === 1 &&
+   X.parseRegistry(stores.medexec.source)[0].email === "fresh@example.com" &&
+   X.parseRegistry(stores.medexec.source)[0].status === "invited",
+  "the created registry holds exactly the one provisioned account");
+ok(sentEmails[sentEmails.length - 1].html.includes("https://getmedexec.com/demo/activate/?token="),
+  "the activation email went out with the new token");
+stores.medexec = savedMedexec;
+r = await call({ action: "list" });
+ok(r.body.accounts.medexec.length >= 3, "list recovers the migrated registry once the file is back");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
