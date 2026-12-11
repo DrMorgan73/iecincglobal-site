@@ -283,12 +283,16 @@ const ASSETS = [
     id: "insnap",
     name: "InSnap",
     live: true,
-    repo: "drmohdmorgan-del/insnap-job-engine",
-    path: "public/demo/provisioning.js",
+    /* M-1 fix (2026-12-11): InSnap no longer keeps a public
+       provisioning.js. Its demo accounts live in the private
+       server-side JSON registry; the Office token for this entry
+       must be scoped to that repo (DEMO_ADMIN_GITHUB_TOKEN_INSNAP). */
+    format: "json",
+    repo: "drmohdmorgan-del/insnap-demo-registry",
+    path: "demo-registry.json",
     tokenEnv: "DEMO_ADMIN_GITHUB_TOKEN_INSNAP",
     activationBase: "https://insnap-job-engine.vercel.app/demo/activate/?token=",
     portalUrl: "https://insnap-job-engine.vercel.app/demo",
-    liveUrl: "https://insnap-job-engine.vercel.app/demo/provisioning.js",
     from: "InSnap Demo Portal <onboarding@resend.dev>",
     ndaRoute: "https://insnap-job-engine.vercel.app/legal/cnda",
     ndaTrigger: true,
