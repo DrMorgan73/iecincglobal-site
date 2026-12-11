@@ -17,10 +17,12 @@
 
    HOW CONTROL WORKS: each live asset's demo keeps its provisioning
    store as the single source of truth (the same store its portal
-   gate reads). Four assets keep the public provisioning.js file;
+   gate reads). Three assets keep the public provisioning.js file;
    MEDEXEC moved to the server-side JSON registry (M-1 fix,
    2026-12-09 — { version, accounts } in the private repo
-   DrMorgan73/medexec-demo-registry, never served to browsers).
+   DrMorgan73/medexec-demo-registry, never served to browsers) and
+   IEC Docs followed (2026-12-11 — same pattern, private repo
+   DrMorgan73/iec-docs-demo-registry).
    This function reads and edits those stores through the GitHub
    Contents API — byte-preserving inserts and single-field status
    flips on the JS stores, JSON round-trips on the registry, one
@@ -378,12 +380,18 @@ const ASSETS = [
     id: "iec-docs",
     name: "IEC Docs",
     live: true,
-    repo: "DrMorgan73/iec-docs",
-    path: "public/demo/provisioning.js",
+    /* M-1 port (2026-12-11): IEC Docs no longer keeps a public
+       provisioning.js. Its demo accounts live in the private
+       server-side JSON registry; the Office token for this entry
+       must be scoped to that repo (DEMO_ADMIN_GITHUB_TOKEN_IECDOCS).
+       Sibling assets keep format "js" (the default) until they get
+       the same fix. */
+    format: "json",
+    repo: "DrMorgan73/iec-docs-demo-registry",
+    path: "demo-registry.json",
     tokenEnv: "DEMO_ADMIN_GITHUB_TOKEN_IECDOCS",
     activationBase: "https://iec-docs.vercel.app/demo/activate/?token=",
     portalUrl: "https://iec-docs.vercel.app/demo",
-    liveUrl: "https://iec-docs.vercel.app/demo/provisioning.js",
     from: "IEC Docs Demo Portal <onboarding@resend.dev>",
     /* CNDA signing page built 2026-11-05 at /legal/cnda (full IEC
        CNDA, record-first submit into Blob, in-process

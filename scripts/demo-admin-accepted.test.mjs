@@ -57,20 +57,25 @@ const STEP_ONLY = { email: "step.only@example.com", name: "Step Only", token: T(
 const SEED_FLAGGED = { email: "seed.flagged@example.com", name: "Seed Flagged", token: T(6), status: "invited" };
 const seed = asset => ({ email: `demo@${asset}.example`, name: "Demo Reviewer", status: "active" });
 
+/* MEDEXEC (M-1, 2026-12-09) and IEC Docs (M-1 port, 2026-12-11)
+   keep their accounts in private JSON registries, not JS stores. */
+function registrySource(accounts) {
+  return JSON.stringify({ version: 1, accounts }, null, 2) + "\n";
+}
 const stores = {
-  medexec: { source: storeSource([MORGAN, TROY, ISMAEL_PAUSED, ISMAIL_INVITED, STEP_ONLY, seed("medexec")]), sha: "sha-m0" },
+  medexec: { source: registrySource([MORGAN, TROY, ISMAEL_PAUSED, ISMAIL_INVITED, STEP_ONLY, seed("medexec")]), sha: "sha-m0" },
   insnap: { source: storeSource([MORGAN, TROY, ISMAEL_PAUSED, ISMAIL_INVITED, SEED_FLAGGED, seed("insnap")]), sha: "sha-i0" },
   curavia: { source: storeSource([MORGAN, ISMAEL_PAUSED, ISMAIL_INVITED, seed("curavia")]), sha: "sha-c0" },
   insnapp: { source: storeSource([MORGAN, ISMAEL_PAUSED, ISMAIL_INVITED, seed("insnapp")]), sha: "sha-n0" },
-  "iec-docs": { source: storeSource([MORGAN, seed("iecdocs")]), sha: "sha-d0" }
+  "iec-docs": { source: registrySource([MORGAN, seed("iecdocs")]), sha: "sha-d0" }
 };
 
 const GH = {
-  medexec: "https://api.github.com/repos/DrMorgan73/medexec-site/contents/demo/provisioning.js",
+  medexec: "https://api.github.com/repos/DrMorgan73/medexec-demo-registry/contents/demo-registry.json",
   insnap: "https://api.github.com/repos/drmohdmorgan-del/insnap-job-engine/contents/public/demo/provisioning.js",
   curavia: "https://api.github.com/repos/DrMorgan73/getcuravia-site/contents/demo/provisioning.js",
   insnapp: "https://api.github.com/repos/drmohdmorgan-del/inssnap-del/contents/apps/web/public/demo/provisioning.js",
-  "iec-docs": "https://api.github.com/repos/DrMorgan73/iec-docs/contents/public/demo/provisioning.js"
+  "iec-docs": "https://api.github.com/repos/DrMorgan73/iec-docs-demo-registry/contents/demo-registry.json"
 };
 const ASSET_IDS = Object.keys(GH);
 

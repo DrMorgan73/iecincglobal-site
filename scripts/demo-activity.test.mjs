@@ -9,18 +9,35 @@
    Run: node scripts/demo-activity.test.mjs   (exit 1 on any failure) */
 
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { register } from "node:module";
 
 register("./testing/blob-hooks.mjs", import.meta.url);
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const FIXTURES = {
-  medexec: fs.readFileSync(path.join(here, "../../medexec-site/demo/provisioning.js"), "utf8"),
-  insnap: fs.readFileSync(path.join(here, "../../insnap-job-engine/public/demo/provisioning.js"), "utf8")
-};
+/* Inline SYNTHETIC fixtures (the live files are NOT read: the
+   medexec file was deleted by the M-1 fix, and the sibling repos
+   may not be checked out here). MEDEXEC is a JSON registry;
+   InSnap keeps the JS store shape. */
+const MEDEXEC_REGISTRY = JSON.stringify({ version: 1, accounts: [
+  { email: "demo@medexec.example", name: "Demo Reviewer", status: "active" },
+  { email: "drmohdmorgan@gmail.com", name: "Mohammed M. Morgan, M.D.", token: "a".repeat(48), status: "invited", issuedAt: "2026-11-16T09:55:05-05:00" },
+  { email: "colby@impactinsuranceut.com", name: "Colby Hepler", token: "c".repeat(48), status: "invited", issuedAt: "2026-11-16T09:55:05-05:00" }
+] }, null, 2) + "\n";
+const INSNAP_STORE = `const DEMO_PROVISIONED_ACCOUNTS = [
+  {
+    email: "demo@insnap.example",
+    name: "Demo Reviewer",
+    status: "active"
+  },
+  {
+    email: "drmohdmorgan@gmail.com",
+    name: "Mohammed M. Morgan, M.D.",
+    token: "${"e".repeat(48)}",
+    status: "invited",
+    issuedAt: "2026-11-16T09:55:05-05:00"
+  }
+];
+`;
+const FIXTURES = { medexec: MEDEXEC_REGISTRY, insnap: INSNAP_STORE };
 const blobMock = await import("./testing/blob-mock.mjs");
 const { __blobs } = blobMock;
 
@@ -55,11 +72,11 @@ const textRes = (status, text) => ({
 });
 
 const GH = {
-  medexec: "https://api.github.com/repos/DrMorgan73/medexec-site/contents/demo/provisioning.js",
+  medexec: "https://api.github.com/repos/DrMorgan73/medexec-demo-registry/contents/demo-registry.json",
   insnap: "https://api.github.com/repos/drmohdmorgan-del/insnap-job-engine/contents/public/demo/provisioning.js"
 };
 const LIVE = {
-  medexec: "https://getmedexec.com/demo/provisioning.js",
+  /* medexec has no liveUrl: the public file is gone (M-1 fix). */
   insnap: "https://insnap-job-engine.vercel.app/demo/provisioning.js"
 };
 
@@ -70,6 +87,7 @@ globalThis.fetch = async (url, opts = {}) => {
     return rec ? textRes(200, rec.content) : textRes(404, "");
   }
   for (const id of ["medexec", "insnap"]) {
+    if (LIVE[id] && u.startsWith(LIVE[id])) return textRes(200, stores[id].source);
     if (u === GH[id]) {
       const store = stores[id];
       if ((opts.method || "GET") === "PUT") {
@@ -85,7 +103,6 @@ globalThis.fetch = async (url, opts = {}) => {
         content: Buffer.from(store.source, "utf8").toString("base64")
       });
     }
-    if (u.startsWith(LIVE[id])) return textRes(200, stores[id].source);
   }
   if (u === "https://api.resend.com/emails") {
     const body = JSON.parse(opts.body);

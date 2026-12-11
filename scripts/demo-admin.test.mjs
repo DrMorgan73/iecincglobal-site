@@ -1,18 +1,19 @@
 /* Local test suite for api/demo-admin.js (IEC Office Demo Control).
-   Runs the real handler against fixture copies of ALL FIVE live
-   provisioning stores (medexec-site, insnap-job-engine,
-   getcuravia-site, inssnap-del, iec-docs), with fetch mocked for
-   GitHub, Resend, and the live-file poll. No real GitHub writes,
-   no real emails.
-
-   MEDEXEC (M-1 fix, 2026-12-09): the Office store for medexec is
-   the JSON registry, built below from the live JS fixture — the
-   JS file is the migration input, not the store.
+   Runs the real handler against INLINE SYNTHETIC fixtures for all
+   five stores — the three JS provisioning stores (InSnap, CURAVIA,
+   INSNAPP) in the live files' shape, plus the JSON registries for
+   the two assets that moved server-side (MEDEXEC M-1, 2026-12-09;
+   IEC Docs M-1 port, 2026-12-11 — their registries live in private
+   repos and cannot be read as fixtures). The live files are NOT
+   read: they live in sibling repos that may not be checked out
+   here, and their contents drift (the old live-read suite failed
+   on drift alone). Fetch is mocked for GitHub, Resend, and the
+   live-file poll. No real GitHub writes, no real emails. All
+   fixture people are synthetic test identities.
 
    Run: node scripts/demo-admin.test.mjs   (exit 1 on any failure) */
 
 import crypto from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { register } from "node:module";
@@ -27,13 +28,47 @@ register("./testing/blob-hooks.mjs", import.meta.url);
 const blobMock = await import("./testing/blob-mock.mjs");
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+/* Synthetic JS stores for the three assets that still keep a public
+   provisioning.js. Same shape as the live files
+   (DEMO_PROVISIONED_ACCOUNTS array, 2-space entry indent, closing
+   `];`) so the byte-preserving edit tests exercise the real code
+   paths; the people are synthetic test identities. */
+function jsStore(seedEmail, tokenChar) {
+  return `const DEMO_PROVISIONED_ACCOUNTS = [
+  {
+    email: "${seedEmail}",
+    name: "Demo Reviewer",
+    status: "active"
+  },
+  {
+    email: "drmohdmorgan@gmail.com",
+    name: "Mohammed M. Morgan, M.D.",
+    token: "${tokenChar.repeat(48)}",
+    status: "invited",
+    issuedAt: "2026-11-16T09:55:05-05:00"
+  }
+];
+`;
+}
 const FIXTURES = {
-  medexec: fs.readFileSync(path.join(here, "../../medexec-site/demo/provisioning.js"), "utf8"),
-  insnap: fs.readFileSync(path.join(here, "../../insnap-job-engine/public/demo/provisioning.js"), "utf8"),
-  curavia: fs.readFileSync(path.join(here, "../../getcuravia-site/demo/provisioning.js"), "utf8"),
-  insnapp: fs.readFileSync(path.join(here, "../../inssnap-del/apps/web/public/demo/provisioning.js"), "utf8"),
-  "iec-docs": fs.readFileSync(path.join(here, "../../iec-docs/public/demo/provisioning.js"), "utf8")
+  insnap: jsStore("demo@insnap.example", "e"),
+  curavia: jsStore("demo@curavia.example", "f"),
+  insnapp: jsStore("demo@insnapp.example", "1")
 };
+/* Synthetic JSON registries for the two server-side assets
+   (MEDEXEC, IEC Docs). Same shape as the real registries
+   ({ version: 1, accounts: [...] }); the people are the contract
+   the suite needs — seed active with no token, DrMorgan invited
+   with a 48-hex token, and (medexec) Colby medexec-only. */
+const MEDEXEC_REGISTRY = JSON.stringify({ version: 1, accounts: [
+  { email: "demo@medexec.example", name: "Demo Reviewer", status: "active" },
+  { email: "drmohdmorgan@gmail.com", name: "Mohammed M. Morgan, M.D.", token: "a".repeat(48), status: "invited", issuedAt: "2026-11-16T09:55:05-05:00" },
+  { email: "colby@impactinsuranceut.com", name: "Colby Hepler", token: "c".repeat(48), status: "invited", issuedAt: "2026-11-16T09:55:05-05:00" }
+] }, null, 2) + "\n";
+const IECDOCS_REGISTRY = JSON.stringify({ version: 1, accounts: [
+  { email: "demo@iecdocs.example", name: "Demo Reviewer", status: "active" },
+  { email: "drmohdmorgan@gmail.com", name: "Mohammed M. Morgan, M.D.", token: "d".repeat(48), status: "invited", issuedAt: "2026-11-16T09:55:05-05:00" }
+] }, null, 2) + "\n";
 const ASSET_IDS = ["medexec", "insnap", "curavia", "insnapp", "iec-docs"];
 
 /* ---------------- env ---------------- */
@@ -48,11 +83,11 @@ process.env.DEMO_ADMIN_RESEND_API_KEY = "resend-test-key";
 
 /* ---------------- mocked stores + fetch ---------------- */
 const stores = {
-  medexec: { source: FIXTURES.medexec, sha: "sha-m0", puts: 0 },
+  medexec: { source: MEDEXEC_REGISTRY, sha: "sha-m0", puts: 0 },
   insnap: { source: FIXTURES.insnap, sha: "sha-i0", puts: 0 },
   curavia: { source: FIXTURES.curavia, sha: "sha-c0", puts: 0 },
   insnapp: { source: FIXTURES.insnapp, sha: "sha-n0", puts: 0 },
-  "iec-docs": { source: FIXTURES["iec-docs"], sha: "sha-d0", puts: 0 }
+  "iec-docs": { source: IECDOCS_REGISTRY, sha: "sha-d0", puts: 0 }
 };
 const sentEmails = [];
 
@@ -74,14 +109,15 @@ const GH = {
   insnap: "https://api.github.com/repos/drmohdmorgan-del/insnap-job-engine/contents/public/demo/provisioning.js",
   curavia: "https://api.github.com/repos/DrMorgan73/getcuravia-site/contents/demo/provisioning.js",
   insnapp: "https://api.github.com/repos/drmohdmorgan-del/inssnap-del/contents/apps/web/public/demo/provisioning.js",
-  "iec-docs": "https://api.github.com/repos/DrMorgan73/iec-docs/contents/public/demo/provisioning.js"
+  "iec-docs": "https://api.github.com/repos/DrMorgan73/iec-docs-demo-registry/contents/demo-registry.json"
 };
 const LIVE = {
   medexec: "https://getmedexec.com/demo/provisioning.js",
   insnap: "https://insnap-job-engine.vercel.app/demo/provisioning.js",
   curavia: "https://getcuravia.com/demo/provisioning.js",
-  insnapp: "https://www.inssnapp.com/demo/provisioning.js",
-  "iec-docs": "https://iec-docs.vercel.app/demo/provisioning.js"
+  insnapp: "https://www.inssnapp.com/demo/provisioning.js"
+  /* iec-docs has no liveUrl: the public file is gone (M-1 port,
+     2026-12-11), so the handler never polls a live file for it. */
 };
 
 globalThis.fetch = async (url, opts = {}) => {
@@ -173,16 +209,11 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /* ---------------- 1. parse all five real stores ---------------- */
 console.log("parse + matrix (pure)");
-const medList = X.parseProvisioning(FIXTURES.medexec);
-/* MEDEXEC (M-1 fix): the Office store is the JSON registry built
-   from the same accounts — the JS file above is the migration
-   input. From here on the mock medexec store holds the registry. */
-const medexecRegistry = JSON.stringify({ version: 1, accounts: medList }, null, 2) + "\n";
-stores.medexec.source = medexecRegistry;
+const medList = X.parseRegistry(MEDEXEC_REGISTRY);
 const insList = X.parseProvisioning(FIXTURES.insnap);
 const curList = X.parseProvisioning(FIXTURES.curavia);
 const napList = X.parseProvisioning(FIXTURES.insnapp);
-const docList = X.parseProvisioning(FIXTURES["iec-docs"]);
+const docList = X.parseRegistry(IECDOCS_REGISTRY);
 /* The fixtures are the LIVE stores, and the Office legitimately
    adds people to them (Mohamed Ismael + esteadysteps landed
    2026-11-05, after this suite was written — its hardcoded counts
@@ -220,7 +251,7 @@ const morganMed = medList.find(a => a.email === "drmohdmorgan@gmail.com");
 ok(medTokens.length === medList.length - 1 && medTokens.every(t => /^[0-9a-f]+$/.test(t)) &&
    morganMed && morganMed.token.length === 48,
   "medexec: every non-seed account carries a hex token (DrMorgan's token refreshed to 48 hex, 2026-11-16)");
-const allTokens = ASSET_IDS.flatMap(id => X.parseProvisioning(FIXTURES[id]).filter(a => a.token).map(a => a.token));
+const allTokens = [...medList, ...insList, ...curList, ...napList, ...docList].filter(a => a.token).map(a => a.token);
 
 const accountsView = {
   medexec: medList.map(X.publicAccount),
@@ -244,52 +275,63 @@ console.log("byte preservation (pure)");
 const flipped = X.setStatusInSource(FIXTURES.insnap, "drmohdmorgan@gmail.com", "paused");
 ok(flipped.replace('status: "paused"', 'status: "invited"') === FIXTURES.insnap,
   "status flip changes only the status value");
-const flippedSeed = X.setStatusInSource(FIXTURES.medexec, "demo@medexec.example", "paused");
-ok(flippedSeed.replace('status: "paused"', 'status: "active"') === FIXTURES.medexec,
-  "seed status flip is byte-preserving too");
+/* JSON registries have no byte-preservation contract — the
+   round-trip is the contract: insert adds exactly one account,
+   a status flip changes only that account's status. */
+const flippedSeed = X.setStatusInStore({ format: "json" }, MEDEXEC_REGISTRY, "demo@medexec.example", "paused");
+ok(X.parseRegistry(flippedSeed).find(a => a.email === "demo@medexec.example").status === "paused" &&
+   X.parseRegistry(flippedSeed).length === base.medexec,
+  "medexec seed status flip lands in the registry, no account added");
 const newEntry = { email: "pure@test.example", name: "Pure Test", token: "a".repeat(48), status: "invited", issuedAt: "2026-11-05T06:00:00-05:00" };
-const inserted = X.insertEntry(FIXTURES.medexec, newEntry);
-const entryText = ",\n  {\n" +
-  `    email: "pure@test.example",\n    name: "Pure Test",\n    token: "${"a".repeat(48)}",\n` +
-  `    status: "invited",\n    issuedAt: "2026-11-05T06:00:00-05:00"\n  }`;
-ok(inserted.replace(entryText, "") === FIXTURES.medexec, "insert adds exactly the new entry, nothing else moves");
-ok(X.parseProvisioning(inserted).length === base.medexec + 1, "inserted file still parses (baseline + 1)");
-const insertedDocs = X.insertEntry(FIXTURES["iec-docs"], newEntry);
-ok(insertedDocs.replace(entryText, "") === FIXTURES["iec-docs"],
-  "insert is byte-preserving on a store with a trailing module-exports block (iec-docs)");
-ok(X.parseProvisioning(insertedDocs).length === base["iec-docs"] + 1, "iec-docs store still parses after insert (baseline + 1)");
+const inserted = X.insertIntoStore({ format: "json" }, MEDEXEC_REGISTRY, newEntry);
+ok(X.parseRegistry(inserted).length === base.medexec + 1, "medexec registry insert adds exactly one account");
+ok(X.parseRegistry(inserted).some(a => a.email === "pure@test.example" && a.token === "a".repeat(48)),
+  "medexec registry insert keeps the new entry's fields");
+const insertedDocs = X.insertIntoStore({ format: "json" }, IECDOCS_REGISTRY, newEntry);
+ok(X.parseRegistry(insertedDocs).length === base["iec-docs"] + 1, "iec-docs registry insert adds exactly one account");
+ok(X.parseRegistry(insertedDocs).some(a => a.email === "pure@test.example" && a.token === "a".repeat(48)),
+  "iec-docs registry insert keeps the new entry's fields");
 const flippedNap = X.setStatusInSource(FIXTURES.insnapp, "drmohdmorgan@gmail.com", "paused");
 ok(flippedNap.replace('status: "paused"', 'status: "invited"') === FIXTURES.insnapp,
   "status flip is byte-preserving on the insnapp store too");
 
-/* MEDEXEC JSON registry (M-1 fix): the same accounts, the new skin. */
-console.log("medexec registry (pure)");
-ok(X.parseRegistry(medexecRegistry).length === base.medexec,
-  "medexec JSON registry parses (migration input preserved, same count)");
-ok(JSON.parse(medexecRegistry).version === 1, "registry carries version 1");
+/* JSON registries (M-1 fix for MEDEXEC, M-1 port for IEC Docs):
+   the same accounts, the new skin. */
+console.log("json registries (pure)");
+ok(X.parseRegistry(MEDEXEC_REGISTRY).length === base.medexec,
+  "medexec JSON registry parses (same count)");
+ok(JSON.parse(MEDEXEC_REGISTRY).version === 1, "registry carries version 1");
 ok(X.parseRegistry(X.emptyRegistry()).length === 0, "empty registry parses to zero accounts");
-const regInserted = X.insertIntoStore({ format: "json" }, medexecRegistry, newEntry);
+const regInserted = X.insertIntoStore({ format: "json" }, MEDEXEC_REGISTRY, newEntry);
 ok(X.parseRegistry(regInserted).length === base.medexec + 1, "registry insert adds exactly one account");
 ok(JSON.parse(regInserted).version === 1, "registry insert keeps the version field");
 ok(X.parseRegistry(regInserted).some(a => a.email === "pure@test.example" && a.token === "a".repeat(48)),
   "registry insert keeps the new entry's fields");
-const regFlipped = X.setStatusInStore({ format: "json" }, medexecRegistry, "drmohdmorgan@gmail.com", "paused");
+const regFlipped = X.setStatusInStore({ format: "json" }, MEDEXEC_REGISTRY, "drmohdmorgan@gmail.com", "paused");
 ok(X.parseRegistry(regFlipped).find(a => a.email === "drmohdmorgan@gmail.com").status === "paused",
   "registry status flip lands");
 ok(X.parseRegistry(regFlipped).length === base.medexec, "registry status flip adds no account");
 let regThrew = false;
-try { X.setStatusInStore({ format: "json" }, medexecRegistry, "nobody@example.com", "paused"); }
+try { X.setStatusInStore({ format: "json" }, MEDEXEC_REGISTRY, "nobody@example.com", "paused"); }
 catch (e) { regThrew = e.message === "entry_not_found"; }
 ok(regThrew, "registry status flip on a missing email throws entry_not_found");
-ok(X.parseStore({ format: "json" }, medexecRegistry).length === base.medexec &&
+ok(X.parseStore({ format: "json" }, MEDEXEC_REGISTRY).length === base.medexec &&
    X.parseStore({}, FIXTURES.insnap).length === base.insnap,
   "parseStore dispatches by format (json vs js default)");
 ok(X.ASSETS.find(a => a.id === "medexec").format === "json" &&
    X.ASSETS.find(a => a.id === "medexec").repo === "DrMorgan73/medexec-demo-registry" &&
    X.ASSETS.find(a => a.id === "medexec").path === "demo-registry.json",
   "registry: MEDEXEC points at the private JSON registry, not the public file");
-ok(X.ASSETS.filter(a => a.id !== "medexec").every(a => !a.format || a.format === "js"),
-  "registry: the four sibling assets keep the JS format");
+ok(X.ASSETS.find(a => a.id === "iec-docs").format === "json" &&
+   X.ASSETS.find(a => a.id === "iec-docs").repo === "DrMorgan73/iec-docs-demo-registry" &&
+   X.ASSETS.find(a => a.id === "iec-docs").path === "demo-registry.json" &&
+   !X.ASSETS.find(a => a.id === "iec-docs").liveUrl,
+  "registry: IEC Docs points at the private JSON registry, not the public file (M-1 port)");
+ok(X.parseRegistry(IECDOCS_REGISTRY).length === base["iec-docs"] &&
+   X.parseRegistry(X.insertIntoStore({ format: "json" }, IECDOCS_REGISTRY, newEntry)).length === base["iec-docs"] + 1,
+  "registry: IEC Docs registry parses and inserts the same way");
+ok(X.ASSETS.filter(a => a.id !== "medexec" && a.id !== "iec-docs").every(a => !a.format || a.format === "js"),
+  "registry: the three remaining sibling assets keep the JS format");
 
 /* ---------------- 3. auth ---------------- */
 console.log("auth");
