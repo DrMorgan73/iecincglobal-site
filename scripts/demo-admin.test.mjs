@@ -1,20 +1,21 @@
 /* Local test suite for api/demo-admin.js (IEC Office Demo Control).
    Runs the real handler against fixture copies of ALL FIVE live
-   provisioning stores (medexec-site, insnap-job-engine,
-   getcuravia-site, inssnap-del, iec-docs), with fetch mocked for
-   GitHub, Resend, and the live-file poll. No real GitHub writes,
-   no real emails.
+   provisioning stores (insnap-job-engine, inssnap-del, iec-docs
+   as JS files; medexec + curavia as JSON registries), with fetch
+   mocked for GitHub, Resend, and the live-file poll. No real
+   GitHub writes, no real emails.
 
-   MEDEXEC (M-1 fix, 2026-12-09): the Office store for medexec is
-   the JSON registry, built below from the live JS fixture — the
-   JS file is the migration input, not the store.
+   MEDEXEC (M-1 fix, 2026-12-09) and CURAVIA (2026-12-11): the
+   Office store for each is the JSON registry, built below from
+   the deleted public files' account lists — the public files are
+   gone from their repos, so the suite no longer reads them.
+   Tokens in these fixtures are synthetic 48-hex strings; the
+   real tokens that sat in the deleted files were compromised
+   (public file + public git history) and are never copied here.
 
    Run: node scripts/demo-admin.test.mjs   (exit 1 on any failure) */
 
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { register } from "node:module";
 
 /* api/demo-admin.js also imports the activity + invites stores,
@@ -26,14 +27,81 @@ import { register } from "node:module";
 register("./testing/blob-hooks.mjs", import.meta.url);
 const blobMock = await import("./testing/blob-mock.mjs");
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const FIXTURES = {
-  medexec: fs.readFileSync(path.join(here, "../../medexec-site/demo/provisioning.js"), "utf8"),
-  insnap: fs.readFileSync(path.join(here, "../../insnap-job-engine/public/demo/provisioning.js"), "utf8"),
-  curavia: fs.readFileSync(path.join(here, "../../getcuravia-site/demo/provisioning.js"), "utf8"),
-  insnapp: fs.readFileSync(path.join(here, "../../inssnap-del/apps/web/public/demo/provisioning.js"), "utf8"),
-  "iec-docs": fs.readFileSync(path.join(here, "../../iec-docs/public/demo/provisioning.js"), "utf8")
+const T48 = n => String(n).padStart(2, "0") + "c".repeat(46); // distinct synthetic 48-hex tokens
+
+/* The three un-migrated assets keep the JS store shape, rendered
+   here from the same account lists their (now deleted) public
+   files held — emails/names/statuses preserved, tokens synthetic
+   48-hex. No fixture reads another repo off disk anymore: sibling
+   checkouts move branches and the public files are gone. */
+const JS_ACCOUNTS = {
+  insnap: [
+    { email: "drmohdmorgan@gmail.com", name: "Mohammed M. Morgan, M.D.", token: T48(21), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "demo@insnap.example", name: "Demo Reviewer", status: "active", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "mohdology@gmail.com", name: "Mohamed Ismael", token: T48(22), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "esteadysteps@gmail.com", name: "Mohamed Ismail", token: T48(23), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "troyhyde@lghires.com", name: "Troy Hyde", token: T48(24), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "zeeshan@zeeqai.com", name: "Zeeshan", token: T48(25), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" }
+  ],
+  insnapp: [
+    { email: "drmohdmorgan@gmail.com", name: "Mohammed M. Morgan, M.D.", token: T48(31), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "demo@insnapp.example", name: "Demo Reviewer", status: "active", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "mohdology@gmail.com", name: "Mohamed Ismael", token: T48(32), status: "paused", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "esteadysteps@gmail.com", name: "Mohamed Ismail", token: T48(33), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" }
+  ],
+  "iec-docs": [
+    { email: "drmohdmorgan@gmail.com", name: "Mohammed M. Morgan, M.D.", token: T48(41), status: "invited", issuedAt: "2026-11-16T09:54:26-05:00" },
+    { email: "demo@iecdocs.example", name: "Demo Reviewer", status: "active", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "zeeshan@zeeqai.com", name: "Zeeshan", token: T48(42), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "mohdology@gmail.com", name: "Mohamed Ismael", token: T48(43), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "esteadysteps@gmail.com", name: "Mohamed Ismail", token: T48(44), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "drmohdmorgan+canary@gmail.com", name: "Canary Test", token: T48(45), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "drmohdmorgan+cnda-iec-docs-test@gmail.com", name: "Synthetic Matched Test", token: T48(46), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" }
+  ]
 };
+const jsSource = id => {
+  const rows = JS_ACCOUNTS[id].map(a => {
+    const fields = [
+      `    email: ${JSON.stringify(a.email)}`,
+      `    name: ${JSON.stringify(a.name)}`,
+      ...(a.token ? [`    token: ${JSON.stringify(a.token)}`] : []),
+      `    status: ${JSON.stringify(a.status)}`,
+      `    issuedAt: ${JSON.stringify(a.issuedAt)}`
+    ];
+    return "  {\n" + fields.join(",\n") + "\n  }";
+  });
+  return "const DEMO_PROVISIONED_ACCOUNTS = [\n" + rows.join(",\n") + "\n];\n";
+};
+const FIXTURES = {
+  insnap: jsSource("insnap"),
+  insnapp: jsSource("insnapp"),
+  "iec-docs": jsSource("iec-docs")
+};
+const REGISTRY_ACCOUNTS = {
+  medexec: [
+    { email: "drmohdmorgan@gmail.com", name: "Mohammed M. Morgan, M.D.", token: T48(1), status: "invited", issuedAt: "2026-11-16T09:54:26-05:00" },
+    { email: "colby@impactinsuranceut.com", name: "Colby Hepler", token: T48(2), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "demo@medexec.example", name: "Demo Reviewer", status: "active", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "mohdology@gmail.com", name: "Mohamed Ismael", token: T48(3), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "esteadysteps@gmail.com", name: "Mohamed Ismail", token: T48(4), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "troyhyde@lghires.com", name: "Troy Hyde", token: T48(5), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "zeeshan@zeeqai.com", name: "Zeeshan", token: T48(6), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "drmohdmorgan+canary@gmail.com", name: "Canary Test", token: T48(7), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "mzaza@va-hcs.com", name: "Mohamad Zaza", token: T48(8), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "drmohdmorgan+cnda-matched-test@gmail.com", name: "Synthetic Matched Test", token: T48(9), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" }
+  ],
+  curavia: [
+    { email: "drmohdmorgan@gmail.com", name: "Mohammed M. Morgan, M.D.", token: T48(11), status: "invited", issuedAt: "2026-11-16T09:54:26-05:00" },
+    { email: "demo@curavia.example", name: "Demo Reviewer", status: "active", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "mohdology@gmail.com", name: "Mohamed Ismael", token: T48(12), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "esteadysteps@gmail.com", name: "Mohamed Ismail", token: T48(13), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "zeeshan@zeeqai.com", name: "Zeeshan", token: T48(14), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "drmohdmorgan+canary@gmail.com", name: "Canary Test", token: T48(15), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "mzaza@va-hcs.com", name: "Mohamad Zaza", token: T48(16), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "drmohdmorgan+cnda-curavia-test@gmail.com", name: "Synthetic Matched Test", token: T48(17), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" }
+  ]
+};
+const registrySource = id => JSON.stringify({ version: 1, accounts: REGISTRY_ACCOUNTS[id] }, null, 2) + "\n";
 const ASSET_IDS = ["medexec", "insnap", "curavia", "insnapp", "iec-docs"];
 
 /* ---------------- env ---------------- */
@@ -48,9 +116,9 @@ process.env.DEMO_ADMIN_RESEND_API_KEY = "resend-test-key";
 
 /* ---------------- mocked stores + fetch ---------------- */
 const stores = {
-  medexec: { source: FIXTURES.medexec, sha: "sha-m0", puts: 0 },
+  medexec: { source: registrySource("medexec"), sha: "sha-m0", puts: 0 },
   insnap: { source: FIXTURES.insnap, sha: "sha-i0", puts: 0 },
-  curavia: { source: FIXTURES.curavia, sha: "sha-c0", puts: 0 },
+  curavia: { source: registrySource("curavia"), sha: "sha-c0", puts: 0 },
   insnapp: { source: FIXTURES.insnapp, sha: "sha-n0", puts: 0 },
   "iec-docs": { source: FIXTURES["iec-docs"], sha: "sha-d0", puts: 0 }
 };
@@ -72,7 +140,7 @@ const textRes = (status, text) => ({
 const GH = {
   medexec: "https://api.github.com/repos/DrMorgan73/medexec-demo-registry/contents/demo-registry.json",
   insnap: "https://api.github.com/repos/drmohdmorgan-del/insnap-job-engine/contents/public/demo/provisioning.js",
-  curavia: "https://api.github.com/repos/DrMorgan73/getcuravia-site/contents/demo/provisioning.js",
+  curavia: "https://api.github.com/repos/DrMorgan73/curavia-demo-registry/contents/demo-registry.json",
   insnapp: "https://api.github.com/repos/drmohdmorgan-del/inssnap-del/contents/apps/web/public/demo/provisioning.js",
   "iec-docs": "https://api.github.com/repos/DrMorgan73/iec-docs/contents/public/demo/provisioning.js"
 };
@@ -173,14 +241,11 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /* ---------------- 1. parse all five real stores ---------------- */
 console.log("parse + matrix (pure)");
-const medList = X.parseProvisioning(FIXTURES.medexec);
-/* MEDEXEC (M-1 fix): the Office store is the JSON registry built
-   from the same accounts — the JS file above is the migration
-   input. From here on the mock medexec store holds the registry. */
-const medexecRegistry = JSON.stringify({ version: 1, accounts: medList }, null, 2) + "\n";
-stores.medexec.source = medexecRegistry;
+const medList = X.parseRegistry(registrySource("medexec"));
+const medexecRegistry = registrySource("medexec");
 const insList = X.parseProvisioning(FIXTURES.insnap);
-const curList = X.parseProvisioning(FIXTURES.curavia);
+const curList = X.parseRegistry(registrySource("curavia"));
+const curaviaRegistry = registrySource("curavia");
 const napList = X.parseProvisioning(FIXTURES.insnapp);
 const docList = X.parseProvisioning(FIXTURES["iec-docs"]);
 /* The fixtures are the LIVE stores, and the Office legitimately
@@ -220,7 +285,10 @@ const morganMed = medList.find(a => a.email === "drmohdmorgan@gmail.com");
 ok(medTokens.length === medList.length - 1 && medTokens.every(t => /^[0-9a-f]+$/.test(t)) &&
    morganMed && morganMed.token.length === 48,
   "medexec: every non-seed account carries a hex token (DrMorgan's token refreshed to 48 hex, 2026-11-16)");
-const allTokens = ASSET_IDS.flatMap(id => X.parseProvisioning(FIXTURES[id]).filter(a => a.token).map(a => a.token));
+const parseFixture = id => id === "medexec" || id === "curavia"
+  ? X.parseRegistry(registrySource(id))
+  : X.parseProvisioning(FIXTURES[id]);
+const allTokens = ASSET_IDS.flatMap(id => parseFixture(id).filter(a => a.token).map(a => a.token));
 
 const accountsView = {
   medexec: medList.map(X.publicAccount),
@@ -244,16 +312,16 @@ console.log("byte preservation (pure)");
 const flipped = X.setStatusInSource(FIXTURES.insnap, "drmohdmorgan@gmail.com", "paused");
 ok(flipped.replace('status: "paused"', 'status: "invited"') === FIXTURES.insnap,
   "status flip changes only the status value");
-const flippedSeed = X.setStatusInSource(FIXTURES.medexec, "demo@medexec.example", "paused");
-ok(flippedSeed.replace('status: "paused"', 'status: "active"') === FIXTURES.medexec,
+const flippedSeed = X.setStatusInSource(FIXTURES.insnap, "demo@insnap.example", "paused");
+ok(flippedSeed.replace('status: "paused"', 'status: "active"') === FIXTURES.insnap,
   "seed status flip is byte-preserving too");
 const newEntry = { email: "pure@test.example", name: "Pure Test", token: "a".repeat(48), status: "invited", issuedAt: "2026-11-05T06:00:00-05:00" };
-const inserted = X.insertEntry(FIXTURES.medexec, newEntry);
+const inserted = X.insertEntry(FIXTURES.insnap, newEntry);
 const entryText = ",\n  {\n" +
   `    email: "pure@test.example",\n    name: "Pure Test",\n    token: "${"a".repeat(48)}",\n` +
   `    status: "invited",\n    issuedAt: "2026-11-05T06:00:00-05:00"\n  }`;
-ok(inserted.replace(entryText, "") === FIXTURES.medexec, "insert adds exactly the new entry, nothing else moves");
-ok(X.parseProvisioning(inserted).length === base.medexec + 1, "inserted file still parses (baseline + 1)");
+ok(inserted.replace(entryText, "") === FIXTURES.insnap, "insert adds exactly the new entry, nothing else moves");
+ok(X.parseProvisioning(inserted).length === base.insnap + 1, "inserted file still parses (baseline + 1)");
 const insertedDocs = X.insertEntry(FIXTURES["iec-docs"], newEntry);
 ok(insertedDocs.replace(entryText, "") === FIXTURES["iec-docs"],
   "insert is byte-preserving on a store with a trailing module-exports block (iec-docs)");
@@ -288,8 +356,14 @@ ok(X.ASSETS.find(a => a.id === "medexec").format === "json" &&
    X.ASSETS.find(a => a.id === "medexec").repo === "DrMorgan73/medexec-demo-registry" &&
    X.ASSETS.find(a => a.id === "medexec").path === "demo-registry.json",
   "registry: MEDEXEC points at the private JSON registry, not the public file");
-ok(X.ASSETS.filter(a => a.id !== "medexec").every(a => !a.format || a.format === "js"),
-  "registry: the four sibling assets keep the JS format");
+ok(X.ASSETS.find(a => a.id === "curavia").format === "json" &&
+   X.ASSETS.find(a => a.id === "curavia").repo === "DrMorgan73/curavia-demo-registry" &&
+   X.ASSETS.find(a => a.id === "curavia").path === "demo-registry.json",
+  "registry: CURAVIA points at the private JSON registry, not the public file");
+ok(X.parseRegistry(curaviaRegistry).length === base.curavia,
+  "curavia JSON registry parses (migration input preserved, same count)");
+ok(X.ASSETS.filter(a => a.id !== "medexec" && a.id !== "curavia").every(a => !a.format || a.format === "js"),
+  "registry: the three sibling assets keep the JS format");
 
 /* ---------------- 3. auth ---------------- */
 console.log("auth");
@@ -442,7 +516,7 @@ r = await call({ action: "invite", asset: "curavia", email: "new.curavia@example
 ok(r.status === 200 && r.body.ndaSent === true && r.body.emailed === true && r.body.state === "nda_sent",
   "curavia invite is NDA-first too: record + NDA email, no provisioning");
 ok(stores.curavia.puts === curPutsBeforeNda, "curavia invite makes NO commit");
-ok(!X.parseProvisioning(stores.curavia.source).some(a => a.email === "new.curavia@example.com"),
+ok(!X.parseRegistry(stores.curavia.source).some(a => a.email === "new.curavia@example.com"),
   "no curavia provisioning entry was created");
 let mail = sentEmails[sentEmails.length - 1];
 ok(mail.from === "CURAVIA Demo Portal <onboarding@resend.dev>", "curavia email: onboarding sender");
@@ -609,7 +683,7 @@ ok(r.body.emailed === true && r.body.kind === "nda" && r.body.state === "nda_sen
 
 r = await call({ action: "invite", asset: "medexec", email: "merge@test.example", name: "Merge Tester" });
 ok(r.body.ndaSent === true, "merge fixture: NDA sent on medexec");
-stores.curavia.source = X.insertEntry(stores.curavia.source, {
+stores.curavia.source = X.insertIntoStore({ format: "json" }, stores.curavia.source, {
   email: "merge@test.example", name: "Merge Tester",
   token: "c".repeat(48), status: "invited", issuedAt: "2026-11-05T07:30:00-05:00"
 });
@@ -657,6 +731,30 @@ ok(sentEmails[sentEmails.length - 1].html.includes("https://getmedexec.com/demo/
 stores.medexec = savedMedexec;
 r = await call({ action: "list" });
 ok(r.body.accounts.medexec.length >= 3, "list recovers the migrated registry once the file is back");
+
+/* ---------------- 15. CURAVIA registry: fresh private repo ---------------- */
+console.log("curavia registry (fresh repo)");
+const savedCuravia = { source: stores.curavia.source, sha: stores.curavia.sha, puts: stores.curavia.puts };
+stores.curavia = { source: null, sha: null, puts: 0, missing: true };
+r = await call({ action: "list" });
+ok(r.status === 200 && r.body.accounts.curavia.length === 0,
+  "missing curavia registry file reads as an empty store (fresh private repo)");
+ok(r.body.assets.find(a => a.id === "curavia").configured === true,
+  "missing curavia file is not a misconfiguration — the token is set");
+r = await call({ action: "mark-nda-signed", asset: "curavia", email: "fresh@example.com", name: "Fresh Person", basis: "paper", signedDate: "2026-12-11" });
+ok(r.status === 200 && r.body.ndaSigned === true && r.body.provisioning === "provisioned" && r.body.state === "invited",
+  "mark-nda-signed provisions into the empty curavia registry");
+ok(stores.curavia.puts === 1 && stores.curavia.sha !== null,
+  "the first curavia registry commit is a CREATE (no sha sent) and lands a sha");
+ok(X.parseRegistry(stores.curavia.source).length === 1 &&
+   X.parseRegistry(stores.curavia.source)[0].email === "fresh@example.com" &&
+   X.parseRegistry(stores.curavia.source)[0].status === "invited",
+  "the created curavia registry holds exactly the one provisioned account");
+ok(sentEmails[sentEmails.length - 1].html.includes("https://getcuravia.com/demo/activate/?token="),
+  "the curavia activation email went out with the new token");
+stores.curavia = savedCuravia;
+r = await call({ action: "list" });
+ok(r.body.accounts.curavia.length >= 2, "list recovers the migrated curavia registry once the file is back");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

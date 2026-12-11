@@ -17,10 +17,11 @@
 
    HOW CONTROL WORKS: each live asset's demo keeps its provisioning
    store as the single source of truth (the same store its portal
-   gate reads). Four assets keep the public provisioning.js file;
-   MEDEXEC moved to the server-side JSON registry (M-1 fix,
-   2026-12-09 — { version, accounts } in the private repo
-   DrMorgan73/medexec-demo-registry, never served to browsers).
+   gate reads). Three assets keep the public provisioning.js file;
+   MEDEXEC and CURAVIA moved to server-side JSON registries (M-1 fix,
+   2026-12-09; CURAVIA 2026-12-11 — { version, accounts } in the
+   private repos DrMorgan73/medexec-demo-registry and
+   DrMorgan73/curavia-demo-registry, never served to browsers).
    This function reads and edits those stores through the GitHub
    Contents API — byte-preserving inserts and single-field status
    flips on the JS stores, JSON round-trips on the registry, one
@@ -316,12 +317,18 @@ const ASSETS = [
     id: "curavia",
     name: "CURAVIA",
     live: true,
-    repo: "DrMorgan73/getcuravia-site",
-    path: "demo/provisioning.js",
+    /* CURAVIA registry fix (2026-12-11, same M-1 class as MEDEXEC):
+       CURAVIA no longer keeps a public provisioning.js. Its demo
+       accounts live in the private server-side JSON registry; the
+       Office token for this entry must be scoped to that repo
+       (DEMO_ADMIN_GITHUB_TOKEN_CURAVIA). Sibling assets keep
+       format "js" (the default) until they get the same fix. */
+    format: "json",
+    repo: "DrMorgan73/curavia-demo-registry",
+    path: "demo-registry.json",
     tokenEnv: "DEMO_ADMIN_GITHUB_TOKEN_CURAVIA",
     activationBase: "https://getcuravia.com/demo/activate/?token=",
     portalUrl: "https://getcuravia.com/demo/",
-    liveUrl: "https://getcuravia.com/demo/provisioning.js",
     from: "CURAVIA Demo Portal <onboarding@resend.dev>",
     /* Signing route: the Mutual NDA section of getcuravia.com.
        Trigger ARMED 2026-11-05: the recorded-signing flow (the

@@ -5,9 +5,15 @@
    the web signing flow).
 
    Runs the real handler against fixture copies of the MEDEXEC
-   and CURAVIA provisioning stores, with fetch mocked for
+   and CURAVIA JSON registries, with fetch mocked for
    GitHub and Resend, and the Blob invites store on the
    in-memory mock. No real GitHub writes, no real emails.
+
+   MEDEXEC (M-1 fix, 2026-12-09) and CURAVIA (2026-12-11) keep
+   their demo accounts in private JSON registries — the public
+   provisioning.js files are deleted, so the fixtures are inline
+   here (same account lists those files held; tokens synthetic
+   48-hex, never the compromised real ones).
 
    Covers: the happy path (record + provision + activation
    email), per-record isolation (one person/product marked —
@@ -22,18 +28,37 @@
    (exit 1 on any failure) */
 
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { register } from "node:module";
 
 register("./testing/blob-hooks.mjs", import.meta.url);
 const blobMock = await import("./testing/blob-mock.mjs");
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const T48 = n => String(n).padStart(2, "0") + "d".repeat(46); // distinct synthetic 48-hex tokens
+const registrySource = accounts =>
+  JSON.stringify({ version: 1, accounts }, null, 2) + "\n";
 const FIXTURES = {
-  medexec: fs.readFileSync(path.join(here, "../../medexec-site/demo/provisioning.js"), "utf8"),
-  curavia: fs.readFileSync(path.join(here, "../../getcuravia-site/demo/provisioning.js"), "utf8")
+  medexec: registrySource([
+    { email: "drmohdmorgan@gmail.com", name: "Mohammed M. Morgan, M.D.", token: T48(1), status: "invited", issuedAt: "2026-11-16T09:54:26-05:00" },
+    { email: "colby@impactinsuranceut.com", name: "Colby Hepler", token: T48(2), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "demo@medexec.example", name: "Demo Reviewer", status: "active", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "mohdology@gmail.com", name: "Mohamed Ismael", token: T48(3), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "esteadysteps@gmail.com", name: "Mohamed Ismail", token: T48(4), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "troyhyde@lghires.com", name: "Troy Hyde", token: T48(5), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "zeeshan@zeeqai.com", name: "Zeeshan", token: T48(6), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "drmohdmorgan+canary@gmail.com", name: "Canary Test", token: T48(7), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "mzaza@va-hcs.com", name: "Mohamad Zaza", token: T48(8), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "drmohdmorgan+cnda-matched-test@gmail.com", name: "Synthetic Matched Test", token: T48(9), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" }
+  ]),
+  curavia: registrySource([
+    { email: "drmohdmorgan@gmail.com", name: "Mohammed M. Morgan, M.D.", token: T48(11), status: "invited", issuedAt: "2026-11-16T09:54:26-05:00" },
+    { email: "demo@curavia.example", name: "Demo Reviewer", status: "active", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "mohdology@gmail.com", name: "Mohamed Ismael", token: T48(12), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "esteadysteps@gmail.com", name: "Mohamed Ismail", token: T48(13), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "zeeshan@zeeqai.com", name: "Zeeshan", token: T48(14), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "drmohdmorgan+canary@gmail.com", name: "Canary Test", token: T48(15), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "mzaza@va-hcs.com", name: "Mohamad Zaza", token: T48(16), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" },
+    { email: "drmohdmorgan+cnda-curavia-test@gmail.com", name: "Synthetic Matched Test", token: T48(17), status: "invited", issuedAt: "2026-11-05T09:00:00-05:00" }
+  ])
 };
 
 /* ---------------- env ---------------- */
@@ -67,8 +92,8 @@ const textRes = (status, text) => ({
 });
 
 const GH = {
-  medexec: "https://api.github.com/repos/DrMorgan73/medexec-site/contents/demo/provisioning.js",
-  curavia: "https://api.github.com/repos/DrMorgan73/getcuravia-site/contents/demo/provisioning.js"
+  medexec: "https://api.github.com/repos/DrMorgan73/medexec-demo-registry/contents/demo-registry.json",
+  curavia: "https://api.github.com/repos/DrMorgan73/curavia-demo-registry/contents/demo-registry.json"
 };
 
 globalThis.fetch = async (url, opts = {}) => {
@@ -158,7 +183,7 @@ function inviteOf(listBody, email, asset) {
   return (listBody.invites || []).find(i => i.email === email && i.asset === asset) || null;
 }
 function storeEntries(asset, email) {
-  const matches = stores[asset].source.match(new RegExp(`email: "${email}"`, "g"));
+  const matches = stores[asset].source.match(new RegExp(`"${email}"`, "g"));
   return matches ? matches.length : 0;
 }
 
@@ -204,7 +229,7 @@ const aliceMedexecBefore = stores.medexec.source;
   ok(r.body.basis === "Paper agreement — verified by IEC", "default basis text applied");
   ok(r.body.markedBy === "drmorgan", "markedBy is the Desk session operator");
   ok(storeEntries("medexec", ALICE.email) === 1, "exactly one provisioning entry created");
-  ok(/token: "[0-9a-f]{48}"/.test(stores.medexec.source.slice(stores.medexec.source.indexOf(ALICE.email))),
+  ok(/"token": "[0-9a-f]{48}"/.test(stores.medexec.source.slice(stores.medexec.source.indexOf(ALICE.email))),
     "the new entry carries a fresh 48-hex token");
   ok(stores.medexec.lastMessage.includes("marked signed"), "store commit message names the paper path");
   const act = sentEmails.filter(m => (m.to || []).includes(ALICE.email) &&
