@@ -159,8 +159,29 @@ fetch('/api/office-layout')
   if(document.getElementById('signout-pinned')) return;
   const bar = document.createElement('div');
   bar.className = 'side-account';
-  bar.innerHTML = `<button class="signout-big" id="signout-pinned" title="Sign out of the IEC Suite"><i>🚪</i>Sign out</button>`;
+  bar.innerHTML = `<button class="signout-big" id="passkey-setup" title="Set up Face / fingerprint passkey sign-in for the IEC Suite"><i>🔑</i>Set up passkey</button>` +
+    `<button class="signout-big" id="signout-pinned" title="Sign out of the IEC Suite"><i>🚪</i>Sign out</button>`;
   sb.appendChild(bar);
+  bar.querySelector('#passkey-setup').addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    const loadClient = () => window.iecPasskey ? Promise.resolve() : new Promise((resolve, reject) => {
+      const s = document.createElement('script'); s.src = '/assets/passkey-client.js';
+      s.onload = resolve; s.onerror = reject; document.head.appendChild(s);
+    });
+    btn.disabled = true;
+    try {
+      await loadClient();
+      if (!iecPasskey.supported()) { alert('Passkey setup needs a browser with Face ID, fingerprint, or a device PIN.'); return; }
+      const r = await fetch('/api/desk-passkey', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ action: 'register-options' }) });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error('options');
+      const cred = await iecPasskey.create(d.options);
+      const v = await fetch('/api/desk-passkey', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify(Object.assign({ action: 'register-verify', token: d.token }, cred)) });
+      const vd = await v.json().catch(() => ({}));
+      alert(v.ok && vd.ok ? vd.message : 'Passkey setup did not finish — try again, or keep using your password.');
+    } catch (e) { alert('Passkey setup was cancelled — your password still works.'); }
+    finally { btn.disabled = false; }
+  });
   bar.querySelector('#signout-pinned').addEventListener('click', () => {
     fetch('/api/desk-logout', {method: 'GET'}).finally(() => { location.href = '/desk/login.html'; });
   });

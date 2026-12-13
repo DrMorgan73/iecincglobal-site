@@ -170,6 +170,8 @@ import { AGREEMENT_HTML, agreementVersionId } from './_agreement-content.js';
 import { addBusinessDays, buildRestatementNotice, restatementState } from './_cnda-restatement.js';
 import { CNDA_TEXTS, CNDA_TITLES, CNDA_TEXT_SHA256, CNDA_DEFAULT_PURPOSE, CNDA_IEC_STATE, fillCndaText } from './_cnda-content.js';
 import { WEBINAR_SCRIPT_MD } from './_admin-materials-webinar.js';
+import { rpIdForHost, mintChallenge, verifyChallengeToken, verifyRegistration, verifyAssertion, registrationOptions, loginOptions, unb64u } from './_passkey.js';
+import { savePasskey, getPasskey, listPasskeyIds, touchPasskey, passkeyDbConfigured } from './_passkey-store.js';
 
 /* ------------------------------------------------------------------ */
 /* Desk session verification — mirrors middleware.js / api/data-assets.js
@@ -194,8 +196,9 @@ function validDeskSession(req) {
   if (!secret) return false;
   const raw = getCookie(req, 'desk_session');
   const parts = raw.split('.');
-  if (parts.length !== 3) return false;
-  const [user, exp, sig] = parts;
+  if (parts.length < 3) return false;
+  const sig = parts[parts.length - 1], exp = parts[parts.length - 2];
+  const user = parts.slice(0, -2).join('.');
   if (!/^\d+$/.test(exp) || Number(exp) * 1000 < Date.now()) return false;
   return timingSafeEqual(hmacHex(secret, `${user}.${exp}`), sig);
 }
@@ -1633,6 +1636,51 @@ export default async function handler(req, res) {
     return json(res, { ok: true, next: 'dashboard' }, 200, { 'Set-Cookie': sessionCookieHeader(session) });
   }
 
+
+  /* ---- passkey sign-in (Dec 13, 2026 credentials standard):
+     Face / fingerprint is the MFA standard, password stays as
+     fallback (`login` above). Discoverable credential: the
+     browser offers the partner's passkey, the assertion is
+     verified against the stored public key, and the SAME gates
+     as password sign-in apply — revoked records and outstanding
+     signatures never open the portal. ---- */
+  if (req.method === 'POST' && action === 'passkey-login-options') {
+    const secret = process.env.CONTRACTOR_PORTAL_SECRET || '';
+    if (!secret || !passkeyDbConfigured()) return json(res, { ok: false, error: 'not_configured' }, 503);
+    const rpId = rpIdForHost(req.headers.host || '');
+    const { challenge, token } = mintChallenge(secret, 'partner', '', 'login');
+    return json(res, { ok: true, token, options: loginOptions(rpId, challenge, []) });
+  }
+  if (req.method === 'POST' && action === 'passkey-login-verify') {
+    const secret = process.env.CONTRACTOR_PORTAL_SECRET || '';
+    if (!secret || !passkeyDbConfigured()) return json(res, { ok: false, error: 'not_configured' }, 503);
+    const body = await readBody(req);
+    const fail = () => json(res, { ok: false, error: 'passkey_failed', message: 'That passkey did not work — sign in with your username and password.' }, 401);
+    const data = verifyChallengeToken(secret, body.token, 'partner', 'login');
+    if (!data) return fail();
+    const stored = await getPasskey(String(body.credentialId || '')).catch(() => null);
+    if (!stored || stored.scope !== 'partner') return fail();
+    const c = await readContractorById(stored.userKey);
+    if (!c || c.status === 'revoked') return fail();
+    let counter;
+    try {
+      ({ counter } = verifyAssertion(
+        { authenticatorData: unb64u(body.authenticatorData), clientDataJSON: unb64u(body.clientDataJSON), signature: unb64u(body.signature) },
+        data.ch, rpIdForHost(req.headers.host || ''), stored.publicKeyJwk, stored.counter));
+    } catch { return fail(); }
+    if (!isAdminAccount(c) && (c.ndaStatus !== 'signed' || (c.agreementStatus || 'pending') !== 'signed')) {
+      return json(res, { ok: false, error: 'signatures_outstanding', message: 'Your portal opens once both of your signatures stand. Use the activation link from your invitation to finish the signing steps.' });
+    }
+    await touchPasskey(stored.credentialId, counter).catch(() => {});
+    if (c.status === 'invited') {
+      await updateContractor(c.id, { status: 'active', activatedAt: new Date().toISOString() });
+      if (!isAdminAccount(c)) { await ensureContractorClientCode(c.id); await ensureContractorInviteCode(c.id); }
+    }
+    const session = mintPartnerSessionToken(c.id, c.sessionEpoch || 0);
+    if (!session) return json(res, { ok: false, error: 'not_configured' }, 503);
+    return json(res, { ok: true, next: 'dashboard' }, 200, { 'Set-Cookie': sessionCookieHeader(session) });
+  }
+
   /* ---- forgot password: email a single-use reset link to the
      partner's email ON RECORD (Nov 23, 2026). The response is
      IDENTICAL whether or not the email matched a credentialed
@@ -2469,6 +2517,38 @@ export default async function handler(req, res) {
       `Username: ${username}`
     ]);
     return json(res, { ok: true, username });
+  }
+
+
+  /* ---- passkey setup (Dec 13, 2026): a signed-in partner adds
+     a Face / fingerprint passkey from Settings. Registration is
+     session-gated — a passkey can only be attached to the
+     account that is already signed in. ---- */
+  if (req.method === 'POST' && action === 'passkey-register-options') {
+    if (!contractorId) return json(res, { ok: false, error: 'unauthorized' }, 401);
+    const secret = process.env.CONTRACTOR_PORTAL_SECRET || '';
+    if (!secret || !passkeyDbConfigured()) return json(res, { ok: false, error: 'not_configured' }, 503);
+    const c = await readContractorById(contractorId);
+    if (!c) return json(res, { ok: false, error: 'unauthorized' }, 401);
+    const rpId = rpIdForHost(req.headers.host || '');
+    const { challenge, token } = mintChallenge(secret, 'partner', c.id, 'register');
+    const exclude = await listPasskeyIds('partner', c.id).catch(() => []);
+    return json(res, { ok: true, token, options: registrationOptions(rpId, challenge, 'partner:' + c.id, c.username || c.email, c.name || c.email, exclude) });
+  }
+  if (req.method === 'POST' && action === 'passkey-register-verify') {
+    if (!contractorId) return json(res, { ok: false, error: 'unauthorized' }, 401);
+    const secret = process.env.CONTRACTOR_PORTAL_SECRET || '';
+    if (!secret || !passkeyDbConfigured()) return json(res, { ok: false, error: 'not_configured' }, 503);
+    const body = await readBody(req);
+    const data = verifyChallengeToken(secret, body.token, 'partner', 'register');
+    if (!data || data.user !== contractorId) return json(res, { ok: false, error: 'bad_challenge' }, 401);
+    try {
+      const cred = verifyRegistration(
+        { attestationObject: unb64u(body.attestationObject), clientDataJSON: unb64u(body.clientDataJSON) },
+        data.ch, rpIdForHost(req.headers.host || ''));
+      await savePasskey('partner', contractorId, cred.credentialId, cred.publicKeyJwk, cred.counter);
+    } catch { return json(res, { ok: false, error: 'passkey_failed' }, 401); }
+    return json(res, { ok: true, message: 'Passkey set up. Next time, sign in with Face ID, fingerprint, or your device PIN.' });
   }
 
   if (req.method === 'POST' && action === 'logout') {

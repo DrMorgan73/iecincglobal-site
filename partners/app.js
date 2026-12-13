@@ -207,6 +207,14 @@
       li_user: 'Username', li_pass: 'Password',
       li_failed: 'That username or password did not work — check both and try again.',
       show_pw: 'Show password', hide_pw: 'Hide password',
+      passkey_btn: 'Sign in with passkey (Face / fingerprint)',
+      passkey_hint: 'No passkey yet? Sign in with your password, then set one up in Settings.',
+      passkey_failed: 'That passkey did not work — sign in with your username and password.',
+      passkey_unsupported: 'Passkey sign-in needs a browser with Face ID, fingerprint, or a device PIN. Your password still works.',
+      passkey_setup_t: 'Passkey sign-in',
+      passkey_setup_p: 'Add a Face ID, fingerprint, or device-PIN passkey for this portal. Your password stays as the fallback.',
+      passkey_setup_btn: 'Set up a passkey on this device',
+      passkey_setup_ok: 'Passkey set up. Next time, sign in with Face ID, fingerprint, or your device PIN.',
       ft_t: 'First time here?',
       ft_p: 'Use the activation link from your invitation — it works once, and it walks you through registration, your username and password, and your signatures. After that first visit, you sign in with your username and password.',
       ft_btn: 'Continue with my activation link',
@@ -473,6 +481,14 @@
       li_user: 'Nombre de usuario', li_pass: 'Contraseña',
       li_failed: 'Ese nombre de usuario o contraseña no funcionó: verifique ambos e inténtelo de nuevo.',
       show_pw: 'Mostrar contraseña', hide_pw: 'Ocultar contraseña',
+      passkey_btn: 'Ingresar con clave de acceso (rostro / huella)',
+      passkey_hint: '¿Aún no tiene clave de acceso? Ingrese con su contraseña y configúrela en Configuración.',
+      passkey_failed: 'Esa clave de acceso no funcionó: ingrese con su nombre de usuario y contraseña.',
+      passkey_unsupported: 'El ingreso con clave de acceso necesita un navegador con Face ID, huella o PIN del dispositivo. Su contraseña sigue funcionando.',
+      passkey_setup_t: 'Ingreso con clave de acceso',
+      passkey_setup_p: 'Agregue una clave de acceso con Face ID, huella o PIN del dispositivo para este portal. Su contraseña queda como alternativa.',
+      passkey_setup_btn: 'Configurar una clave de acceso en este dispositivo',
+      passkey_setup_ok: 'Clave de acceso configurada. La próxima vez ingrese con Face ID, huella o el PIN de su dispositivo.',
       ft_t: '¿Es su primera vez?',
       ft_p: 'Use el enlace de activación de su invitación: funciona una sola vez y lo guía por el registro, su nombre de usuario y contraseña, y sus firmas. Después de esa primera visita, usted inicia sesión con su nombre de usuario y contraseña.',
       ft_btn: 'Continuar con mi enlace de activación',
@@ -2214,6 +2230,11 @@
       '</div><p class="pp-p pp-muted">' + esc(t('s_last4_hint')) + '</p>' +
       '<p class="pp-ok" id="pp-payout-ok" hidden>' + esc(t('s_payout_saved')) + '</p>' +
       '<button class="pp-btn" id="pp-payout-save">' + esc(t('s_save_payout')) + '</button></div>' +
+      '<div class="pp-card"><h2 class="pp-h2">' + esc(t('passkey_setup_t')) + '</h2>' +
+      '<p class="pp-p">' + esc(t('passkey_setup_p')) + '</p>' +
+      '<p class="pp-ok" id="pp-passkey-ok" hidden>' + esc(t('passkey_setup_ok')) + '</p>' +
+      '<p class="pp-error" id="pp-passkey-setup-error" hidden></p>' +
+      '<button class="pp-btn pp-btn-ghost" type="button" id="pp-passkey-setup">' + esc(t('passkey_setup_btn')) + '</button></div>' +
       taxFormCardHtml(me);
   }
   function bindSettingsForms() {
@@ -2227,6 +2248,30 @@
       }).then(function (res) {
         if (res.status === 200) { document.getElementById('pp-profile-ok').hidden = false; refresh(); }
         else toast(t('err_generic'));
+      });
+    });
+    var pk = document.getElementById('pp-passkey-setup');
+    if (pk) pk.addEventListener('click', function () {
+      if (DEMO) { toast(t('demo_blocked')); return; }
+      var ok = document.getElementById('pp-passkey-ok');
+      var err = document.getElementById('pp-passkey-setup-error');
+      ok.hidden = true; err.hidden = true;
+      if (!window.iecPasskey || !iecPasskey.supported()) { err.textContent = t('passkey_unsupported'); err.hidden = false; return; }
+      pk.disabled = true;
+      api({ action: 'passkey-register-options' }).then(function (res) {
+        if (res.status !== 200 || !res.body || !res.body.ok) throw new Error('options');
+        return iecPasskey.create(res.body.options).then(function (cred) {
+          var payload = { action: 'passkey-register-verify', token: res.body.token };
+          for (var k in cred) payload[k] = cred[k];
+          return api(payload);
+        });
+      }).then(function (res) {
+        pk.disabled = false;
+        if (res.status === 200 && res.body && res.body.ok) ok.hidden = false;
+        else { err.textContent = t('passkey_failed'); err.hidden = false; }
+      }).catch(function () {
+        pk.disabled = false;
+        err.textContent = t('passkey_failed'); err.hidden = false;
       });
     });
     var py = document.getElementById('pp-payout-save');
@@ -2320,6 +2365,9 @@
       pwFieldHtml('pp-login-password', t('li_pass'), 'current-password') +
       '<p class="pp-error" id="pp-login-error" hidden></p>' +
       '<button class="pp-btn" type="submit" id="pp-login-submit">' + esc(t('signin_btn')) + '</button></form>' +
+      '<p class="pp-error" id="pp-passkey-error" hidden></p>' +
+      '<button class="pp-btn pp-btn-ghost" type="button" id="pp-passkey-login">' + esc(t('passkey_btn')) + '</button>' +
+      '<p class="pp-p pp-muted">' + esc(t('passkey_hint')) + '</p>' +
       /* Forgot password: an emailed reset link (single-use, one
          hour). The answer on screen is generic whether or not
          the email matched — the card never confirms that an
@@ -2461,6 +2509,29 @@
       }).catch(function () {
         btn.disabled = false; btn.textContent = t('recover_btn');
         err.textContent = t('err_generic'); err.hidden = false;
+      });
+    });
+    var pkBtn = document.getElementById('pp-passkey-login');
+    if (pkBtn) pkBtn.addEventListener('click', function () {
+      if (DEMO) { toast(t('demo_blocked')); return; }
+      var err = document.getElementById('pp-passkey-error');
+      err.hidden = true;
+      if (!window.iecPasskey || !iecPasskey.supported()) { err.textContent = t('passkey_unsupported'); err.hidden = false; return; }
+      pkBtn.disabled = true;
+      api({ action: 'passkey-login-options' }).then(function (res) {
+        if (res.status !== 200 || !res.body || !res.body.ok) throw new Error('options');
+        return iecPasskey.get(res.body.options).then(function (assertion) {
+          var payload = { action: 'passkey-login-verify', token: res.body.token };
+          for (var k in assertion) payload[k] = assertion[k];
+          return api(payload);
+        });
+      }).then(function (res) {
+        pkBtn.disabled = false;
+        if (res.status === 200 && res.body && res.body.ok) boot();
+        else { err.textContent = (res.body && res.body.message) || t('passkey_failed'); err.hidden = false; }
+      }).catch(function () {
+        pkBtn.disabled = false;
+        err.textContent = t('passkey_failed'); err.hidden = false;
       });
     });
     bindPwToggles();

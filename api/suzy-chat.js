@@ -28,8 +28,9 @@ async function checkSession(req) {
   const m = cookie.match(/desk_session=([^;]+)/);
   if (!m) return false;
   const parts = m[1].split('.');
-  if (parts.length !== 3) return false;
-  const [user, exp, sig] = parts;
+  if (parts.length < 3) return false;
+  const sig = parts[parts.length - 1], exp = parts[parts.length - 2];
+  const user = parts.slice(0, -2).join('.');
   if (Date.now() / 1000 > Number(exp)) return false;
   const secret = process.env.DESK_SESSION_SECRET || '';
   if (!secret) return false;

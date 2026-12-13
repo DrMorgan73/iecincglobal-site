@@ -63,8 +63,9 @@ function validSession(req) {
   if (!secret) return false;
   const raw = getCookie(req, "desk_session");
   const parts = raw.split(".");
-  if (parts.length !== 3) return false;
-  const [user, exp, sig] = parts;
+  if (parts.length < 3) return false;
+  const sig = parts[parts.length - 1], exp = parts[parts.length - 2];
+  const user = parts.slice(0, -2).join('.');
   if (!/^\d+$/.test(exp) || Number(exp) * 1000 < Date.now()) return false;
   return timingSafeEqual(hmacHex(secret, `${user}.${exp}`), sig);
 }
