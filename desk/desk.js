@@ -172,11 +172,11 @@ fetch('/api/office-layout')
     try {
       await loadClient();
       if (!iecPasskey.supported()) { alert('Passkey setup needs a browser with Face ID, fingerprint, or a device PIN.'); return; }
-      const r = await fetch('/api/desk-passkey', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ action: 'register-options' }) });
+      const r = await fetch('/api/contractors?action=desk-passkey-register-options', { method: 'POST', headers: {'content-type':'application/json'}, body: '{}' });
       const d = await r.json();
       if (!r.ok || !d.ok) throw new Error('options');
       const cred = await iecPasskey.create(d.options);
-      const v = await fetch('/api/desk-passkey', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify(Object.assign({ action: 'register-verify', token: d.token }, cred)) });
+      const v = await fetch('/api/contractors?action=desk-passkey-register-verify', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify(Object.assign({ token: d.token }, cred)) });
       const vd = await v.json().catch(() => ({}));
       alert(v.ok && vd.ok ? vd.message : 'Passkey setup did not finish — try again, or keep using your password.');
     } catch (e) { alert('Passkey setup was cancelled — your password still works.'); }

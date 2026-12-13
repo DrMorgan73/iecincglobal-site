@@ -172,6 +172,7 @@ import { CNDA_TEXTS, CNDA_TITLES, CNDA_TEXT_SHA256, CNDA_DEFAULT_PURPOSE, CNDA_I
 import { WEBINAR_SCRIPT_MD } from './_admin-materials-webinar.js';
 import { rpIdForHost, mintChallenge, verifyChallengeToken, verifyRegistration, verifyAssertion, registrationOptions, loginOptions, unb64u } from './_passkey.js';
 import { savePasskey, getPasskey, listPasskeyIds, touchPasskey, passkeyDbConfigured } from './_passkey-store.js';
+import { sessionCookie as deskSessionCookie } from './_desk-auth.js';
 
 /* ------------------------------------------------------------------ */
 /* Desk session verification — mirrors middleware.js / api/data-assets.js
@@ -1636,6 +1637,75 @@ export default async function handler(req, res) {
     return json(res, { ok: true, next: 'dashboard' }, 200, { 'Set-Cookie': sessionCookieHeader(session) });
   }
 
+
+
+  /* ---- Desk passkey (Dec 13, 2026): the Suite gatekeeper's
+     Face / fingerprint sign-in, password fallback on
+     api/desk-login.js. It rides this function because the
+     project is at Vercel's 12-function Hobby cap (11 Node
+     functions + middleware) — a new api/desk-passkey.js file
+     failed the production deployment instantly on Dec 13.
+     Registration requires a live Desk session; sign-in mints
+     the same desk_session cookie as password sign-in. ---- */
+  if (req.method === 'POST' && action.startsWith('desk-passkey-')) {
+    const secret = process.env.DESK_SESSION_SECRET || '';
+    const deskUser = (process.env.DESK_USER || '').trim();
+    if (!secret || !deskUser || !passkeyDbConfigured()) return json(res, { ok: false, error: 'not_configured' }, 503);
+    const host = req.headers.host || '';
+    const rpId = rpIdForHost(host);
+    const body = await readBody(req);
+    const sessionUser = () => {
+      const raw = getCookie(req, 'desk_session');
+      const parts = raw.split('.');
+      if (parts.length < 3) return null;
+      const sig = parts[parts.length - 1], exp = parts[parts.length - 2];
+      const user = parts.slice(0, -2).join('.');
+      if (!/^\d+$/.test(exp) || Number(exp) * 1000 < Date.now()) return null;
+      return timingSafeEqual(hmacHex(secret, user + '.' + exp), sig) ? user : null;
+    };
+    try {
+      if (action === 'desk-passkey-register-options') {
+        const user = sessionUser();
+        if (!user || user !== deskUser) return json(res, { ok: false, error: 'unauthorized' }, 401);
+        const { challenge, token } = mintChallenge(secret, 'desk', user, 'register');
+        const exclude = await listPasskeyIds('desk', user);
+        return json(res, { ok: true, token, options: registrationOptions(rpId, challenge, 'desk:' + user, user, 'IEC Suite — ' + user, exclude) });
+      }
+      if (action === 'desk-passkey-register-verify') {
+        const user = sessionUser();
+        if (!user || user !== deskUser) return json(res, { ok: false, error: 'unauthorized' }, 401);
+        const data = verifyChallengeToken(secret, body.token, 'desk', 'register');
+        if (!data || data.user !== user) return json(res, { ok: false, error: 'bad_challenge' }, 401);
+        const cred = verifyRegistration(
+          { attestationObject: unb64u(body.attestationObject), clientDataJSON: unb64u(body.clientDataJSON) },
+          data.ch, rpId);
+        await savePasskey('desk', user, cred.credentialId, cred.publicKeyJwk, cred.counter);
+        return json(res, { ok: true, message: 'Passkey set up. Next time, sign in with Face ID, fingerprint, or your device PIN.' });
+      }
+      if (action === 'desk-passkey-login-options') {
+        const { challenge, token } = mintChallenge(secret, 'desk', deskUser, 'login');
+        const allow = await listPasskeyIds('desk', deskUser);
+        return json(res, { ok: true, token, hasPasskey: allow.length > 0, options: loginOptions(rpId, challenge, allow) });
+      }
+      if (action === 'desk-passkey-login-verify') {
+        const data = verifyChallengeToken(secret, body.token, 'desk', 'login');
+        if (!data) return json(res, { ok: false, error: 'bad_challenge' }, 401);
+        const stored = await getPasskey(String(body.credentialId || ''));
+        if (!stored || stored.scope !== 'desk' || stored.userKey !== deskUser) {
+          return json(res, { ok: false, error: 'passkey_failed' }, 401);
+        }
+        const { counter } = verifyAssertion(
+          { authenticatorData: unb64u(body.authenticatorData), clientDataJSON: unb64u(body.clientDataJSON), signature: unb64u(body.signature) },
+          data.ch, rpId, stored.publicKeyJwk, stored.counter);
+        await touchPasskey(stored.credentialId, counter);
+        const cookie = await deskSessionCookie(deskUser, secret, host);
+        return json(res, { ok: true }, 200, { 'Set-Cookie': cookie });
+      }
+    } catch (e) {
+      return json(res, { ok: false, error: 'passkey_failed' }, 401);
+    }
+    return json(res, { ok: false, error: 'unknown_action' }, 400);
+  }
 
   /* ---- passkey sign-in (Dec 13, 2026 credentials standard):
      Face / fingerprint is the MFA standard, password stays as

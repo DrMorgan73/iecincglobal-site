@@ -12,10 +12,10 @@ const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const deskLogin = read('desk/login.html');
 ok('desk eye', deskLogin.includes('id="pwEye"') && deskLogin.includes('Show password'));
 ok('desk forgot', deskLogin.includes('Forgot your password?') && deskLogin.includes('/api/desk-recover'));
-ok('desk passkey button', deskLogin.includes('id="passkeyGo"') && deskLogin.includes('/api/desk-passkey'));
+ok('desk passkey button', deskLogin.includes('id="passkeyGo"') && deskLogin.includes('desk-passkey-login-options'));
 ok('desk password fallback', deskLogin.includes('type="password"') && deskLogin.includes('/api/desk-login'));
 const deskJs = read('desk/desk.js');
-ok('desk passkey setup in Suite', deskJs.includes('passkey-setup') && deskJs.includes('register-options'));
+ok('desk passkey setup in Suite', deskJs.includes('passkey-setup') && deskJs.includes('desk-passkey-register-options'));
 const appJs = read('partners/app.js');
 ok('partner eye', appJs.includes('data-pw-eye') && appJs.includes("t('show_pw')"));
 ok('partner forgot', appJs.includes('pp-forgot-toggle') && appJs.includes('forgot-password'));
@@ -96,37 +96,21 @@ try {
 } catch { rejected = true; }
 ok('assertion without user verification rejected', rejected);
 
-/* ---- desk-passkey endpoint: unauth register 401, login-options shape ---- */
-const { __setPasskeyTransport } = await import('../api/_passkey-store.js');
-const store = new Map();
-__setPasskeyTransport(async (query, params) => {
-  const q = query.replace(/\s+/g, ' ');
-  if (/^CREATE TABLE/.test(q)) return { rows: [] };
-  if (/^INSERT INTO passkey_credential/.test(q)) {
-    store.set(params[0], { credential_id: params[0], scope: params[1], user_key: params[2], public_key: params[3], counter: params[4] });
-    return { rows: [] };
-  }
-  if (/WHERE credential_id=\$1/.test(q)) { const r = store.get(params[0]); return { rows: r ? [r] : [] }; }
-  if (/WHERE scope=\$1/.test(q)) return { rows: [...store.values()].filter(r => r.scope === params[0] && r.user_key === params[1]) };
-  if (/^UPDATE passkey_credential/.test(q)) return { rows: [] };
-  return { rows: [] };
-});
-const deskPasskey = (await import('../api/desk-passkey.js')).default;
-function mockRes() {
-  return { statusCode: 0, headers: {}, body: '',
-    status(c) { this.statusCode = c; return this; },
-    setHeader(k, v) { this.headers[k] = v; },
-    end(b) { this.body = b || ''; } };
+/* ---- Vercel function cap: 11 Node functions + middleware = 12
+   (Hobby cap). A 12th Node function failed production instantly
+   on Dec 13, 2026 — desk passkey rides api/contractors.js. ---- */
+const apiFiles = fs.readdirSync(new URL('../api', import.meta.url))
+  .filter(f => f.endsWith('.js') && !f.startsWith('_'));
+const nodeFns = apiFiles.filter(f => !/runtime:\s*['"]edge['"]/.test(read('api/' + f)));
+ok('node functions <= 11 (cap with middleware) got ' + nodeFns.length, nodeFns.length <= 11);
+ok('no api/desk-passkey.js function file', !apiFiles.includes('desk-passkey.js'));
+const contractorsSrc = read('api/contractors.js');
+for (const a of ['desk-passkey-login-options', 'desk-passkey-login-verify',
+  'desk-passkey-register-options', 'desk-passkey-register-verify',
+  'passkey-login-options', 'passkey-login-verify',
+  'passkey-register-options', 'passkey-register-verify']) {
+  ok('contractors action ' + a, contractorsSrc.includes(a));
 }
-let res = mockRes();
-await deskPasskey({ method: 'POST', headers: { host: 'www.iecincglobal.com' }, body: { action: 'register-options' } }, res);
-ok('desk passkey register unauth 401', res.statusCode === 401);
-res = mockRes();
-await deskPasskey({ method: 'POST', headers: { host: 'www.iecincglobal.com' }, body: { action: 'login-options' } }, res);
-ok('desk passkey login-options 200', res.statusCode === 200 && JSON.parse(res.body).options.userVerification === 'required');
-res = mockRes();
-await deskPasskey({ method: 'GET', headers: { host: 'www.iecincglobal.com' }, body: {} }, res);
-ok('desk passkey GET 405', res.statusCode === 405);
 
 /* ---- no dead buttons / href="#" on audited surfaces ---- */
 const surfaces = ['desk/login.html', 'desk/documents.html', 'data-network.html', 'data-faq.html',

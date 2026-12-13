@@ -106,12 +106,12 @@ passkeyGo.addEventListener('click', async () => {
   const err = document.getElementById('err'); err.classList.remove('show');
   passkeyGo.disabled = true; passkeyGo.textContent = 'Waiting for your passkey…';
   try {
-    const r = await fetch('/api/desk-passkey', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ action: 'login-options' }) });
+    const r = await fetch('/api/contractors?action=desk-passkey-login-options', { method: 'POST', headers: {'content-type':'application/json'}, body: '{}' });
     const d = await r.json();
     if (!r.ok || !d.ok) throw new Error('options');
     if (!d.hasPasskey) { err.textContent = 'No passkey is set up yet. Sign in with your password, then set one up inside the Suite.'; err.classList.add('show'); return; }
     const assertion = await iecPasskey.get(d.options);
-    const v = await fetch('/api/desk-passkey', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify(Object.assign({ action: 'login-verify', token: d.token }, assertion)) });
+    const v = await fetch('/api/contractors?action=desk-passkey-login-verify', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify(Object.assign({ token: d.token }, assertion)) });
     if (v.ok) { sessionStorage.setItem('suzy-checkin-pending', '1'); location.href = '/'; return; }
     err.textContent = 'That passkey did not work — sign in with your password.'; err.classList.add('show');
   } catch (e) {
