@@ -21,8 +21,9 @@
 export const config = { runtime: 'edge' };
 
 const OWNER_EMAIL = 'drmohdmorgan@gmail.com';
-const AUDIENCES = ['medexec', 'insnap', 'curavia', 'insnapp', 'iecdocs'];
+const AUDIENCES = ['medexec', 'insnap', 'curavia', 'insnapp', 'iecdocs', 'insnapp-auto'];
 const TOKEN_TTL_SECONDS = 600;
+const SUPER_ADMIN_AUDIENCES = ['insnapp-auto']; // asset Super Admin: 5-minute handoff
 
 const enc = new TextEncoder();
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -93,7 +94,7 @@ export default async function handler(req) {
   } catch { return json({ ok: false, error: 'not_configured' }, 503); }
 
   const now = Math.floor(Date.now() / 1000);
-  const payload = { v: 1, email: OWNER_EMAIL, aud, iat: now, exp: now + TOKEN_TTL_SECONDS };
+  const payload = { v: 1, email: OWNER_EMAIL, aud, iat: now, exp: now + (SUPER_ADMIN_AUDIENCES.includes(aud) ? 300 : TOKEN_TTL_SECONDS) };
   const input = 'v1.' + b64url(enc.encode(JSON.stringify(payload)));
   const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(input));
   const token = input + '.' + b64url(new Uint8Array(sig));

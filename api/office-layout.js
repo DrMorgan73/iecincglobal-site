@@ -53,7 +53,7 @@ import { layoutConfigured, readLayout, writeLayout } from "./_office-layout-stor
 /* ------------------------------------------------------------------ */
 
 const MODULE_IDS = [
-  "home", "suzy-chat", "demo-users", "demos", "games",
+  "home", "suzy-chat", "demo-users", "demos", "super-admin", "games",
   "opps", "dana-followup", "data-builder", "questionnaire-submissions", "contractors-admin", "deals", "contacts",
   "projects", "team", "meeting", "podcast-mixer",
   "office", "virtual",

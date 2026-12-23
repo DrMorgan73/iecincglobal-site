@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Super Admin — IEC Suite</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/desk/desk.css">
+<style>
+  a.card.demo{display:block;text-decoration:none;color:inherit}
+  .card.demo h3{font-size:19px}
+  .card.demo p{min-height:42px}
+  .card.demo .open-hint{opacity:1;font-size:13px}
+</style>
+</head>
+<body data-page="super-admin">
+<div class="orbs" aria-hidden="true"><span class="orb gold"></span><span class="orb teal"></span><span class="orb violet"></span></div>
+
+<div class="shell">
+  <aside class="sidebar">
+    <div class="side-brand">
+      <img class="logo-img" src="/assets/iec-logo.png" alt="IEC Inc.">
+      <div><h1>IEC <span>Suite</span></h1><p>International Empire Consultants, Inc.</p></div>
+    </div>
+    <nav id="nav"></nav>
+    <div class="side-foot">
+      <div class="themes" id="themes">
+        <button data-t="iec" style="--sw1:#f0b942;--sw2:#3b82f6" title="IEC Brand"></button>
+        <button data-t="midnight" style="--sw1:#f0b942;--sw2:#2dd4bf" title="Midnight Gold"></button>
+        <button data-t="amethyst" style="--sw1:#d8b4fe;--sw2:#f0abfc" title="Royal Amethyst"></button>
+        <button data-t="ocean" style="--sw1:#7dd3fc;--sw2:#5eead4" title="Deep Ocean"></button>
+        <button data-t="ember" style="--sw1:#fdba74;--sw2:#fbbf24" title="Sunset Ember"></button>
+        <button data-t="emerald" style="--sw1:#6ee7b7;--sw2:#f0b942" title="Emerald Noir"></button>
+        <button data-t="rose" style="--sw1:#fda4af;--sw2:#f0abfc" title="Rose Noir"></button>
+        <label class="cpick" title="Accent color"><input type="color" id="pick-gold" value="#f0b942"></label>
+        <label class="cpick" title="Highlight color"><input type="color" id="pick-teal" value="#2dd4bf"></label>
+        <button class="creset" id="pick-reset" title="Reset colors">⟲</button>
+      </div>
+      <button class="signout" id="signout"><i>🚪</i>Sign out</button>
+      <a class="public-link" href="/welcome.html">← Public site</a>
+      <div class="clockbox">
+        <div id="clock">--:--</div>
+        <div id="dateline">—</div>
+      </div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="section-head">
+      <h2>Super Admin — Control Panel</h2>
+    </div>
+    <p class="hint" style="margin-bottom:16px">IEC Suite is the control panel for Super Admin of all IEC assets. You are signed in to the Suite, so each board opens with no second sign-in. Access is handed over with a signed token that expires in five minutes.</p>
+    <div class="grid">
+      <div class="card">
+        <h3>INSNAPP Auto</h3>
+        <p>Tenants, cars, drivers, users, service classes, legal review, Phase 2, ledger, reports, and audit for the limo operating system.</p>
+        <button class="open-hint" id="open-insnapp-auto" type="button" style="background:none;border:0;cursor:pointer;font:inherit;padding:0">Open Super Admin →</button>
+        <p class="hint" id="handoff-msg" style="margin-top:10px"></p>
+      </div>
+    </div>
+    <footer>© 2026 International Empire Consultants, Inc. · IEC Suite · Developed by IEC, Inc.</footer>
+  </main>
+</div>
+<script src="/desk/desk.js"></script>
+<script>
+/* Suite Super Admin handoff: mint a five-minute signed token for the
+   asset audience, then POST it to the asset, which verifies the
+   signature and opens its Super Admin board. The token travels in
+   the form body, never in a link. */
+(function () {
+  var btn = document.getElementById("open-insnapp-auto");
+  var msg = document.getElementById("handoff-msg");
+  btn.addEventListener("click", function () {
+    btn.disabled = true;
+    msg.textContent = "Opening…";
+    fetch("/api/demo-handoff?aud=insnapp-auto", { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.ok || !d.token) throw new Error("handoff");
+        var form = document.createElement("form");
+        form.method = "POST";
+        form.action = "https://insnapp-auto-inssnapp.vercel.app/api/suite-handoff";
+        form.target = "_blank";
+        var input = document.createElement("input");
+        input.type = "hidden";
+        input.name = "token";
+        input.value = d.token;
+        form.appendChild(input);
+        document.body.appendChild(form);
+        form.submit();
+        form.remove();
+        msg.textContent = "Opened in a new tab.";
+        btn.disabled = false;
+      })
+      .catch(function () {
+        msg.textContent = "Could not open. Sign in to IEC Suite again, then retry.";
+        btn.disabled = false;
+      });
+  });
+})();
+</script>
+</body>
+</html>

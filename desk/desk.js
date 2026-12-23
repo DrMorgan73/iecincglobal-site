@@ -18,6 +18,7 @@ const NAV_GROUPS = [
     { id: 'suzy-chat', href: '/desk/suzy-chat.html', icon: '💬', label: 'Chat with Suzy', page: 'suzy-chat', desc: 'Talk to Suzy — she carries the agenda, the briefing and the to-do list.' },
     { id: 'demo-users', href: '/desk/demo-users.html', icon: '🎟️', label: 'Demo Users',  page: 'demo-users', desc: 'Demo accounts and the permission matrix for all five assets — plus NDA signings and the activity feed.' },
     { id: 'demos', href: '/desk/demos.html', icon: '🖥️', label: 'Demo Launcher', page: 'demos', desc: 'All five asset demos in one place — open any demo and present.' },
+    { id: 'super-admin', href: '/desk/super-admin.html', icon: '👑', label: 'Super Admin', page: 'super-admin', desc: 'Control panel for Super Admin of all IEC assets — one Suite sign-in, no second login.' },
     { id: 'games', href: '/desk/games.html', icon: '🏓', label: 'Games', page: 'games', desc: 'Motion Arena — Ping Pong for the TV, phone controllers, and the USB/Android downloads.' },
   ]},
   { sec: 'Deals & People', items: [
