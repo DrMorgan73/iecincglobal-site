@@ -258,17 +258,14 @@ function officeLogo(o, cls) {
   return '<span class="' + cls + ' office-initial" aria-hidden="true">' + o.icon + '</span>';
 }
 
-/* Super Admin entry. Three kinds, stated honestly on the button note:
-   post-handoff mints a signed token and posts it to the asset;
-   demo-handoff mints a token and opens the asset with it;
-   link opens the admin surface that exists today. */
+/* Super Admin entry. The button never decides its own target: it
+   asks the Suite server (api/office-layout.js office-action), which
+   checks the Desk session, writes the audit log, and returns the
+   instruction — post-handoff, demo-handoff, or link. If the server
+   refuses or the audit write fails, nothing opens and the honest
+   error shows on the button. */
 function superAdminButton(o, cls) {
-  const s = o.superAdmin;
-  if (s.kind === 'link') {
-    const ext = s.url.startsWith('http') ? ' target="_blank" rel="noopener"' : '';
-    return '<a class="' + cls + '" href="' + s.url + '"' + ext + '>👑 ' + esc(s.label) + '</a>';
-  }
-  return '<button type="button" class="' + cls + '" data-super-admin="' + o.id + '">👑 ' + esc(s.label) + '</button>';
+  return '<button type="button" class="' + cls + '" data-super-admin="' + o.id + '">👑 ' + esc(o.superAdmin.label) + '</button>';
 }
 
 function wireSuperAdmin(scope) {
@@ -276,14 +273,29 @@ function wireSuperAdmin(scope) {
     btn.addEventListener('click', async () => {
       const o = officeById(btn.dataset.superAdmin);
       if (!o) return;
-      const s = o.superAdmin;
       const original = btn.textContent;
       btn.disabled = true;
-      btn.textContent = 'Opening…';
+      btn.textContent = 'Checking with the Suite server…';
       try {
+        const auth = await fetch('/api/office-layout', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'office-action', office: o.id, op: 'super-admin' })
+        }).then(r => r.json()).catch(() => null);
+        if (!auth || !auth.ok || !auth.instruction) {
+          throw new Error((auth && (auth.detail || auth.error)) || 'server refused');
+        }
+        const s = auth.instruction;
+        if (s.kind === 'link') {
+          if (s.url.startsWith('http')) window.open(s.url, '_blank', 'noopener');
+          else location.href = s.url;
+          btn.textContent = original;
+          return;
+        }
+        btn.textContent = 'Opening…';
         const r = await fetch('/api/demo-handoff?aud=' + encodeURIComponent(s.aud), { credentials: 'same-origin' });
         const d = r.ok ? await r.json() : null;
-        if (!d || !d.ok || !d.token) throw new Error('handoff');
+        if (!d || !d.ok || !d.token) throw new Error('handoff token refused');
         if (s.kind === 'post-handoff') {
           const form = document.createElement('form');
           form.method = 'POST';
@@ -302,13 +314,60 @@ function wireSuperAdmin(scope) {
         }
         btn.textContent = original;
       } catch (e) {
-        btn.textContent = 'Could not open — sign in to the Suite again, then retry';
-        setTimeout(() => { btn.textContent = original; }, 4000);
+        btn.textContent = 'Could not open — ' + String(e && e.message || e);
+        setTimeout(() => { btn.textContent = original; }, 6000);
       } finally {
         btn.disabled = false;
       }
     });
   });
+}
+
+/* Live backend status, fetched from the Suite server at view time.
+   The server probes the asset and reads the counts it owns; this
+   renders exactly what it answered, red flag included. */
+function liveStatusHtml(st) {
+  if (!st) return '<p class="hint">Live status could not be loaded from the Suite server.</p>';
+  let h = '<p class="hint">Checked by the Suite server at ' + esc(new Date(st.checkedAt).toLocaleString()) + '.</p>';
+  if (!st.probes.length) h += '<p class="red-flag">🔴 No backend address to probe.</p>';
+  h += st.probes.map(pr =>
+    '<p class="live-line">' + (pr.ok ? '🟢' : '🔴') + ' ' + esc(pr.finalUrl) + ' — ' +
+    (pr.httpStatus ? 'HTTP ' + pr.httpStatus : esc(pr.error || 'unreachable')) +
+    ' · ' + pr.latencyMs + ' ms</p>').join('');
+  if (st.liveCounts.length) {
+    h += '<dl class="office-numbers" style="margin-top:12px">' + st.liveCounts.map(c =>
+      '<div><dt>' + esc(c.label) + ' — live</dt><dd>' + esc(c.value) +
+      ' <span class="hint">(' + esc(c.source) + ')</span></dd></div>').join('') + '</dl>';
+  }
+  if (st.liveErrors.length) h += st.liveErrors.map(e => '<p class="red-flag">🔴 ' + esc(e) + '</p>').join('');
+  if (st.redFlag) h += '<p class="red-flag">🔴 RED FLAG — ' + esc(st.redFlag) + '</p>';
+  return h;
+}
+
+async function loadLiveStatus(o) {
+  const box = $('office-live');
+  if (!box) return;
+  try {
+    const d = await fetch('/api/office-layout?action=office-status&office=' + encodeURIComponent(o.id),
+      { credentials: 'same-origin' }).then(r => r.json());
+    box.innerHTML = liveStatusHtml(d && d.ok ? d.status : null);
+  } catch (e) {
+    box.innerHTML = liveStatusHtml(null);
+  }
+  const auditBox = $('office-audit');
+  if (auditBox) {
+    try {
+      const d = await fetch('/api/office-layout?action=audit-log&office=' + encodeURIComponent(o.id),
+        { credentials: 'same-origin' }).then(r => r.json());
+      auditBox.innerHTML = d && d.ok && d.entries.length
+        ? '<ul class="office-list">' + d.entries.map(e =>
+            '<li>' + esc(new Date(e.at).toLocaleString()) + ' — ' + esc(e.op) +
+            ' by ' + esc(e.user) + ' (' + esc(e.kind || '') + ')</li>').join('') + '</ul>'
+        : '<p class="hint">No Super Admin actions logged for this office yet.</p>';
+    } catch (e) {
+      auditBox.innerHTML = '<p class="red-flag">🔴 Audit log could not be loaded.</p>';
+    }
+  }
 }
 
 /* ---- Lobby ---- */
@@ -327,16 +386,35 @@ function renderLobby() {
       ' <b>' + o.needs.length + '</b></a>').join('') + '</div>';
 
   grid.innerHTML = OFFICES.map(o =>
-    '<article class="card office-card">' +
+    '<article class="card office-card" data-office-card="' + o.id + '">' +
       '<div class="office-card-head">' + officeLogo(o, 'office-logo') +
         '<div><h3>' + esc(o.name) + '</h3>' +
         '<p class="office-status">' + statusDot(o) + esc(o.statusText) + '</p></div></div>' +
       '<div class="office-keys">' + o.keyNumbers.map(([label, value]) =>
         '<div><b>' + esc(value) + '</b><span>' + esc(label) + '</span></div>').join('') + '</div>' +
+      '<p class="live-line" data-live-line>Checking the backend…</p>' +
       '<div class="office-card-actions">' + superAdminButton(o, 'btn small office-super') +
         '<a class="btn small ghost" href="' + officeHref(o) + '">Open office →</a></div>' +
     '</article>').join('');
   wireSuperAdmin(grid);
+  fetch('/api/office-layout?action=offices-status', { credentials: 'same-origin' })
+    .then(r => r.json())
+    .then(d => {
+      if (!d || !d.ok) throw new Error('status');
+      grid.querySelectorAll('[data-office-card]').forEach(card => {
+        const st = d.statuses[card.dataset.officeCard];
+        const line = card.querySelector('[data-live-line]');
+        if (!st || !line) return;
+        line.textContent = st.reachable === null ? '🔴 No backend address recorded'
+          : st.reachable ? '🟢 Backend reachable · checked ' + new Date(st.checkedAt).toLocaleTimeString()
+          : '🔴 Backend unreachable · checked ' + new Date(st.checkedAt).toLocaleTimeString();
+      });
+    })
+    .catch(() => {
+      grid.querySelectorAll('[data-live-line]').forEach(line => {
+        line.textContent = '🔴 Live status could not be loaded from the Suite server.';
+      });
+    });
 }
 
 /* ---- One office page, same template for every asset ---- */
@@ -365,13 +443,20 @@ function renderOffice() {
 
     '<section class="card office-sec office-super-sec"><h3>Super Admin</h3>' +
       '<p>' + esc(o.superAdmin.note) + '</p>' +
+      '<p class="live-line" data-live-line>Checking the backend…</p>' +
       '<div class="office-card-actions">' + superAdminButton(o, 'btn small office-super') + '</div></section>' +
 
-    '<section class="card office-sec"><h3>Numbers</h3><dl class="office-numbers">' +
+    '<section class="card office-sec"><h3>Live from the backend</h3><div id="office-live"><p class="hint">Asking the Suite server…</p></div>' +
+      '<div class="office-card-actions" style="margin-top:14px"><button type="button" class="btn small ghost" id="office-recheck">Re-check backend now</button></div></section>' +
+
+    '<section class="card office-sec"><h3>Recorded numbers — ' + OFFICES_AS_OF + ', not live</h3>' +
+      '<p class="hint" style="margin-bottom:12px">These figures were recorded on the date shown. Anything the backend cannot produce live is flagged red above, never staged.</p><dl class="office-numbers">' +
       o.numbers.map(([label, value]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>').join('') +
       '</dl></section>' +
 
     '<section class="card office-sec"><h3>Decisions waiting for you</h3>' + list(o.needs) + '</section>' +
+
+    '<section class="card office-sec"><h3>Super Admin audit log</h3><div id="office-audit"><p class="hint">Loading the audit log…</p></div></section>' +
 
     '<div class="grid office-cols">' +
       '<section class="card office-sec"><h3>Documents</h3>' + linkList(o.documents) + '</section>' +
@@ -381,6 +466,27 @@ function renderOffice() {
       '<section class="card office-sec"><h3>Links</h3>' + linkList(o.links) + '</section>' +
     '</div>';
   wireSuperAdmin(box);
+  loadLiveStatus(o);
+  const recheck = $('office-recheck');
+  if (recheck) recheck.addEventListener('click', async () => {
+    recheck.disabled = true;
+    recheck.textContent = 'Checking…';
+    try {
+      const d = await fetch('/api/office-layout', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'office-action', office: o.id, op: 'probe' })
+      }).then(r => r.json());
+      if (d && d.ok && d.status) $('office-live').innerHTML = liveStatusHtml(d.status);
+      else $('office-live').innerHTML = '<p class="red-flag">🔴 ' + esc((d && (d.detail || d.error)) || 'probe refused') + '</p>';
+      loadLiveStatus(o);
+    } catch (e) {
+      $('office-live').innerHTML = liveStatusHtml(null);
+    } finally {
+      recheck.disabled = false;
+      recheck.textContent = 'Re-check backend now';
+    }
+  });
 }
 
 renderLobby();

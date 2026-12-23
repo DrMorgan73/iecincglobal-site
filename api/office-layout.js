@@ -46,6 +46,7 @@
 
 import crypto from "node:crypto";
 import { layoutConfigured, readLayout, writeLayout } from "./_office-layout-store.js";
+import { officeStatus, allOfficesStatus, auditFor, authorizeOfficeAction } from "./_suite-admin.js";
 
 /* ------------------------------------------------------------------ */
 /* The module registry — ids must match desk/desk.js NAV_GROUPS.       */
@@ -107,6 +108,11 @@ async function validSession(value) {
   if (Number(exp) * 1000 < Date.now()) return false;
   const expected = await hmacHex(secret, user + "." + exp);
   return timingSafeEqual(sig, expected);
+}
+
+function sessionUser(value) {
+  const parts = String(value || "").split(".");
+  return parts.length < 3 ? "desk" : parts.slice(0, -2).join(".");
 }
 
 /* ------------------------------------------------------------------ */
@@ -204,6 +210,30 @@ export default async function handler(req, res) {
   }
 
   const method = String(req.method || "GET").toUpperCase();
+  const query = (() => {
+    try { return new URL(req.url || "", "https://iecincglobal.com").searchParams; }
+    catch (e) { return new URLSearchParams(); }
+  })();
+  const action = query.get("action") || "";
+
+  /* Suite Super Admin backend (api/_suite-admin.js): live status,
+     audit log, and authorized office actions. Same Desk session
+     gate as the layout; nothing here runs unauthenticated. */
+  if (method === "GET" && action === "office-status") {
+    const status = await officeStatus(query.get("office") || "");
+    if (!status) return reply(res, 400, { ok: false, error: "unknown_office" });
+    return reply(res, 200, { ok: true, status });
+  }
+  if (method === "GET" && action === "offices-status") {
+    return reply(res, 200, { ok: true, statuses: await allOfficesStatus() });
+  }
+  if (method === "GET" && action === "audit-log") {
+    try {
+      return reply(res, 200, { ok: true, entries: await auditFor(query.get("office") || null) });
+    } catch (e) {
+      return reply(res, 502, { ok: false, error: "audit_unavailable", detail: String(e && e.message || e) });
+    }
+  }
 
   if (method === "GET") {
     if (!layoutConfigured()) return reply(res, 200, { ok: true, configured: false, layout: null });
@@ -217,11 +247,19 @@ export default async function handler(req, res) {
   }
 
   if (method === "POST") {
+    const peek = await readBody(req);
+    if (peek && peek.action === "office-action") {
+      const result = await authorizeOfficeAction({
+        office: String(peek.office || ""), op: String(peek.op || ""), user: sessionUser(cookie)
+      });
+      if (!result.ok) return reply(res, result.status || 400, result);
+      return reply(res, 200, result);
+    }
     if (!layoutConfigured()) {
       console.log("[office-layout] NO-OP — BLOB_READ_WRITE_TOKEN is not configured; the layout cannot be saved.");
       return reply(res, 503, { ok: false, error: "not_configured" });
     }
-    const body = await readBody(req);
+    const body = peek;
     try {
       if (body && body.action === "reset") {
         await writeLayout(null);

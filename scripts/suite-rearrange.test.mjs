@@ -49,12 +49,14 @@ for (const id of officeIds) {
   }
   check(`nav links the ${id} office`, deskJs.includes(`href: '/desk/offices/${id}.html'`));
 }
-for (const section of ["Overview", "Super Admin", "Numbers", "Decisions waiting for you",
+for (const section of ["Overview", "Super Admin", "Live from the backend",
+                       "Decisions waiting for you", "Super Admin audit log",
                        "Documents", "Agents assigned", "Actions", "Links"]) {
   check(`office template carries "${section}"`, officesJs.includes(`<h3>${section}</h3>`));
 }
-check("INSNAPP Auto Super Admin uses the Suite post handoff",
-  officesJs.includes("kind: 'post-handoff'") && officesJs.includes("aud: 'insnapp-auto'"));
+check("Super Admin buttons ask the server first (authorized + audit-logged)",
+  officesJs.includes("action: 'office-action'") && officesJs.includes("auth.instruction"));
+check("recorded numbers are labeled not live", officesJs.includes("not live"));
 check("Boston Pain Clinic office is marked internal only",
   officesJs.includes("strategic partner, not an IEC asset") && officesJs.includes("internal only"));
 check("offices state their figures are dated", officesJs.includes("December 23, 2026"));
