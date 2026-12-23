@@ -48,24 +48,24 @@
     <div class="crm-layout">
       <form id="contact-form" class="card form-card" autocomplete="off">
         <h3>New contact</h3>
-        <label>Full name<input id="contact-name" name="name" required maxlength="80" placeholder="e.g. Jane Haddad"></label>
+        <label>Full name<input id="contact-name" name="name" required maxlength="80"></label>
         <div class="row2">
-          <label>Email<input name="email" type="email" maxlength="80" placeholder="jane@…"></label>
-          <label>Phone<input name="phone" maxlength="30" placeholder="617-…"></label>
+          <label>Email<input name="email" type="email" maxlength="80"></label>
+          <label>Phone<input name="phone" maxlength="30"></label>
         </div>
         <div class="row2">
-          <label>Company<input name="company" maxlength="80" placeholder="…"></label>
-          <label>Source<input name="source" maxlength="40" placeholder="ERC, LinkedIn, referral…"></label>
+          <label>Company<input name="company" maxlength="80"></label>
+          <label>Source<input name="source" maxlength="40"></label>
         </div>
-        <label>Tags<input name="tags" maxlength="80" placeholder="erc-client, investor, kol…"></label>
-        <label>Notes<textarea name="notes" rows="2" maxlength="300" placeholder="Relationship, deal history, waiting on…"></textarea></label>
+        <label>Tags<input name="tags" maxlength="80"></label>
+        <label>Notes<textarea name="notes" rows="2" maxlength="300"></textarea></label>
         <button type="submit" class="btn">Add contact →</button>
       </form>
       <div class="card pipeline-card">
         <div class="pipe-head">
           <h3>Contacts</h3>
           <div class="contacts-tools">
-            <input id="contact-search" class="search" placeholder="Search name, company, tag…">
+            <input id="contact-search" class="search" aria-label="Search name, company, tag">
             <label class="btn small file-btn">Upload CSV<input type="file" id="csv-file" accept=".csv,text/csv" hidden></label>
             <button class="btn small ghost" id="csv-export" type="button">Export</button>
           </div>

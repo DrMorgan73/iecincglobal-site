@@ -35,7 +35,8 @@ for (const ghost of ["placeholder:'25'", 'placeholder:"25"', "placeholder:'40'",
 }
 check("medical example text is labeled as an example", builder.includes("Example: Pain management; physical therapy"));
 check("non-medical example text is labeled as an example", builder.includes("Example: Gas / convenience; home services"));
-check("numeric hints are words, not ghost values", builder.includes("placeholder:'Years of records'") && builder.includes("placeholder:'Full-time employees'") && builder.includes("placeholder:'Number of locations'"));
+check("numeric hints are words, not ghost values", builder.includes("hint:'Years of records'") && builder.includes("hint:'Full-time employees'") && builder.includes("hint:'Number of locations'"));
+check("no placeholder attributes anywhere in the builder (December 23, 2026 zero-placeholder rule)", !builder.includes("placeholder=") && !builder.includes("placeholder:"));
 check("the form states a new asset starts empty and hints never save", /A new asset starts <b>empty<\/b>/.test(builder) && /never saved/.test(builder));
 
 /* ---- Defect 3: /desk/ resolves to the Desk home ---- */

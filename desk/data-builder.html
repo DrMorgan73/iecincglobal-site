@@ -141,7 +141,7 @@
           <button type="button" data-track="non-medical">🏪 Non-medical</button>
         </div>
         <label>Codename (the only identifier — never a real name)
-          <input id="f-codename" maxlength="40" placeholder="e.g. ASSET-NORTH-01" required></label>
+          <input id="f-codename" maxlength="40" required></label>
 
         <h3 style="margin-top:18px">Variables</h3>
         <div id="variables"></div>
@@ -152,14 +152,14 @@
         <details style="margin-top:10px">
           <summary style="font-size:12.5px;color:var(--gold);cursor:pointer">Add your own system to the catalog</summary>
           <div style="margin-top:10px">
-            <label>System name<input id="cs-name" maxlength="60" placeholder="e.g. ClinicWorks Pro"></label>
-            <label>Vendor<input id="cs-vendor" maxlength="60" placeholder="Vendor"></label>
+            <label>System name<input id="cs-name" maxlength="60"></label>
+            <label>Vendor<input id="cs-vendor" maxlength="60" aria-label="Vendor"></label>
             <div class="row2">
               <label>Track<select id="cs-track"><option value="both">Both</option><option value="medical">Medical</option><option value="non-medical">Non-medical</option></select></label>
               <label>Export routes<select id="cs-routes"><option value="native,vendor">Native export + vendor-assisted</option><option value="api">API</option><option value="native,api,sftp,vendor">All routes</option></select></label>
             </div>
             <label>Data classes (comma-separated, from the class list in the catalog)
-              <input id="cs-classes" maxlength="200" placeholder="e.g. EHR clinical, Scheduling"></label>
+              <input id="cs-classes" maxlength="200"></label>
             <button type="button" class="mini gold" id="cs-add">Add system</button>
             <div class="statusline" id="cs-status"></div>
           </div>
@@ -231,8 +231,8 @@
             No determination exists until the named qualified expert independently analyzes the actual dataset and signs.</p>
             <form id="expert-draft-form" class="form-card" autocomplete="off">
               <div class="row2">
-                <label>Named qualified expert<input id="expert-name" maxlength="120" placeholder="Full name" required></label>
-                <label>Credentials<input id="expert-credentials" maxlength="200" placeholder="Credentials / qualifications" required></label>
+                <label>Named qualified expert<input id="expert-name" maxlength="120" aria-label="Full name" required></label>
+                <label>Credentials<input id="expert-credentials" maxlength="200" aria-label="Credentials / qualifications" required></label>
               </div>
               <div class="row2">
                 <label>Review date recorded<input id="expert-date" type="date" required></label>
@@ -258,10 +258,10 @@
             <summary style="font-size:13px;color:var(--gold);cursor:pointer">Record an external assessment</summary>
             <form id="ext-form" class="form-card" style="margin-top:10px" autocomplete="off">
               <div class="row2">
-                <label>Source (their name)<input id="x-source" maxlength="60" placeholder="e.g. DataSupply" required></label>
+                <label>Source (their name)<input id="x-source" maxlength="60" required></label>
                 <label>Date of their assessment<input id="x-date" type="date"></label>
               </div>
-              <label>Document it came from<input id="x-doc" maxlength="120" placeholder="Document name / reference"></label>
+              <label>Document it came from<input id="x-doc" maxlength="120" aria-label="Document name / reference"></label>
               <label>Their document (optional upload — screened like any upload)
                 <input type="file" id="x-file" accept=".csv,.tsv,.xlsx,.pdf,.txt,.md"></label>
               <div class="row2">
@@ -278,10 +278,10 @@
               </div>
               <div class="row2">
                 <label>Years of history<input id="x-years" type="number" min="0"></label>
-                <label>Data classes found (comma-separated)<input id="x-classes" maxlength="300" placeholder="EHR clinical, EVV, …"></label>
+                <label>Data classes found (comma-separated)<input id="x-classes" maxlength="300"></label>
               </div>
               <label>Their value conclusion (their figure, in their words — recorded for comparison only, never exported)
-                <input id="x-value" maxlength="300" placeholder="e.g. “$X per term license” — as they stated it"></label>
+                <input id="x-value" maxlength="300"></label>
               <button type="submit" class="mini gold">Save external assessment</button>
               <div class="statusline" id="x-status"></div>
             </form>
@@ -307,12 +307,12 @@ const TRACK_META = {
   medical: {
     label: 'Medical',
     variables: [
-      { key:'specialtyMix', label:'Specialty / sector mix', type:'text', placeholder:'Example: Pain management; physical therapy' },
-      { key:'languages', label:'Documentation languages', type:'text', placeholder:'Example: EN, ES (native)' },
-      { key:'caseTypeMixNote', label:'Case-type mix (note)', type:'text', placeholder:"Example: Workers' comp heavy; some personal injury" },
-      { key:'historyDepthYears', label:'History depth (years of records)', type:'int', placeholder:'Years of records' },
-      { key:'workforceFTE', label:'Workforce scale (full-time employees)', type:'int', placeholder:'Full-time employees' },
-      { key:'locationsCount', label:'Locations (count)', type:'int', placeholder:'Number of locations' }
+      { key:'specialtyMix', label:'Specialty / sector mix', type:'text', hint:'Example: Pain management; physical therapy' },
+      { key:'languages', label:'Documentation languages', type:'text', hint:'Example: EN, ES (native)' },
+      { key:'caseTypeMixNote', label:'Case-type mix (note)', type:'text', hint:"Example: Workers' comp heavy; some personal injury" },
+      { key:'historyDepthYears', label:'History depth (years of records)', type:'int', hint:'Years of records' },
+      { key:'workforceFTE', label:'Workforce scale (full-time employees)', type:'int', hint:'Full-time employees' },
+      { key:'locationsCount', label:'Locations (count)', type:'int', hint:'Number of locations' }
     ],
     totals: [
       { key:'totalPatients', label:'Distinct patients (whole asset)' },
@@ -332,12 +332,12 @@ const TRACK_META = {
   'non-medical': {
     label: 'Non-medical',
     variables: [
-      { key:'specialtyMix', label:'Sector mix', type:'text', placeholder:'Example: Gas / convenience; home services' },
-      { key:'languages', label:'Customer-facing languages', type:'text', placeholder:'Example: EN, ES' },
-      { key:'caseTypeMixNote', label:'Transaction-type mix (note)', type:'text', placeholder:'Example: Fuel + in-store retail; repeat service contracts' },
-      { key:'historyDepthYears', label:'History depth (years of records)', type:'int', placeholder:'Years of records' },
-      { key:'workforceFTE', label:'Workforce scale (full-time employees)', type:'int', placeholder:'Full-time employees' },
-      { key:'locationsCount', label:'Locations (count)', type:'int', placeholder:'Number of locations' }
+      { key:'specialtyMix', label:'Sector mix', type:'text', hint:'Example: Gas / convenience; home services' },
+      { key:'languages', label:'Customer-facing languages', type:'text', hint:'Example: EN, ES' },
+      { key:'caseTypeMixNote', label:'Transaction-type mix (note)', type:'text', hint:'Example: Fuel + in-store retail; repeat service contracts' },
+      { key:'historyDepthYears', label:'History depth (years of records)', type:'int', hint:'Years of records' },
+      { key:'workforceFTE', label:'Workforce scale (full-time employees)', type:'int', hint:'Full-time employees' },
+      { key:'locationsCount', label:'Locations (count)', type:'int', hint:'Number of locations' }
     ],
     totals: [
       { key:'totalCustomers', label:'Distinct customers (whole asset)' },
@@ -377,8 +377,8 @@ const fmtN = n => (n === null || n === undefined || n === '') ? '—' : Number(n
 function renderVariables(values) {
   $('variables').innerHTML = meta().variables.map(v =>
     v.type === 'int'
-      ? `<label>${esc(v.label)}<input data-var="${v.key}" type="number" min="0" value="${(values && values[v.key]) ?? ''}" placeholder="${esc(v.placeholder || '')}"></label>`
-      : `<label>${esc(v.label)}<input data-var="${v.key}" maxlength="200" value="${esc(values && values[v.key] || '')}" placeholder="${esc(v.placeholder || '')}"></label>`
+      ? `<label>${esc(v.label)}<input data-var="${v.key}" type="number" min="0" value="${(values && values[v.key]) ?? ''}"><span class="field-hint">${esc(v.hint || '')}</span></label>`
+      : `<label>${esc(v.label)}<input data-var="${v.key}" maxlength="200" value="${esc(values && values[v.key] || '')}"><span class="field-hint">${esc(v.hint || '')}</span></label>`
   ).join('');
 }
 function renderSystems(selectedIds) {
@@ -406,8 +406,8 @@ function tableRowsHtml(td, tc) {
   return rows.map((r, i) => `<tr data-row="${i}">
     <td>${td.fixedRows
       ? `<input data-cell="label" value="${esc(r.label)}" readonly style="opacity:.75">`
-      : `<input data-cell="label" value="${esc(r.label || '')}" placeholder="Row label" maxlength="80">`}</td>
-    ${td.detailLabel ? `<td><input data-cell="detail" value="${esc(r.detail || '')}" placeholder="${esc(td.detailLabel)}" maxlength="80"></td>` : ''}
+      : `<input data-cell="label" value="${esc(r.label || '')}" aria-label="Row label" maxlength="80">`}</td>
+    ${td.detailLabel ? `<td><input data-cell="detail" value="${esc(r.detail || '')}" aria-label="${esc(td.detailLabel)}" maxlength="80"></td>` : ''}
     ${td.measure.map(m => `<td><input class="num" data-cell="${m.key}" type="number" min="0" value="${r[m.key] ?? ''}"></td>`).join('')}
     <td>${td.fixedRows ? '' : `<button type="button" class="mini" data-delrow="${td.id}:${i}">✕</button>`}</td>
   </tr>`).join('');
@@ -430,7 +430,7 @@ function renderTables(counts) {
     const i = tbody.querySelectorAll('tr').length;
     const tr = document.createElement('tr');
     tr.dataset.row = i;
-    tr.innerHTML = `<td><input data-cell="label" placeholder="Row label" maxlength="80"></td>
+    tr.innerHTML = `<td><input data-cell="label" aria-label="Row label" maxlength="80"></td>
       ${td.detailLabel ? '<td><input data-cell="detail" maxlength="80"></td>' : ''}
       ${td.measure.map(m => `<td><input class="num" data-cell="${m.key}" type="number" min="0"></td>`).join('')}
       <td><button type="button" class="mini" onclick="this.closest('tr').remove()">✕</button></td>`;
@@ -946,7 +946,7 @@ async function showComparison(id, precomputed) {
   const rowHtml = r => `<tr><td>${esc(r.label)}</td><td>${fmtN(r.tool)}</td><td>${fmtN(r.external)}</td>
     <td>${r.diff > 0 ? '+' : ''}${fmtN(r.diff)}</td><td>${r.pct === null ? '—' : r.pct + '%'}</td>
     <td><span class="pill ${r.status}">${r.status}</span></td>
-    <td><textarea data-note="${r.key}" placeholder="What explains this divergence?">${esc(noteFor(r.key))}</textarea></td></tr>`;
+    <td><textarea data-note="${r.key}" aria-label="What explains this divergence?">${esc(noteFor(r.key))}</textarea></td></tr>`;
   $('compareview').innerHTML = `<div class="ctable">
     <h4>Comparison — this tool vs ${esc(view.source || 'external')}</h4>
     <div class="defn">${esc(view.blind.note)} Tool frozen: ${esc(view.blind.frozenAt || '—')} · External entered: ${esc(view.blind.externalEnteredAt || '—')}.</div>
@@ -956,7 +956,7 @@ async function showComparison(id, precomputed) {
     <div class="defn"><b>Accuracy summary:</b> ${view.summary.compared} measure(s) compared — ${view.summary.matched} matched, ${view.summary.close} close, ${view.summary.divergent} divergent. Largest divergences first in the table below.</div>
     <table class="cmptable"><thead><tr><th>Measure</th><th>This tool</th><th>Theirs</th><th>Difference</th><th>Variance</th><th>Status</th><th>Divergence note</th></tr></thead>
     <tbody>${[...view.largestFirst].map(rowHtml).join('')}
-    ${view.classesRow ? `<tr><td>Data classes found</td><td>${esc(view.classesRow.tool.join(', ') || '—')}</td><td>${esc(view.classesRow.external.join(', ') || '—')}</td><td colspan="2">Set overlap ${view.classesRow.overlapPct}%</td><td><span class="pill ${view.classesRow.status}">${view.classesRow.status}</span></td><td><textarea data-note="classesFound" placeholder="What explains this divergence?">${esc(noteFor('classesFound'))}</textarea></td></tr>` : ''}
+    ${view.classesRow ? `<tr><td>Data classes found</td><td>${esc(view.classesRow.tool.join(', ') || '—')}</td><td>${esc(view.classesRow.external.join(', ') || '—')}</td><td colspan="2">Set overlap ${view.classesRow.overlapPct}%</td><td><span class="pill ${view.classesRow.status}">${view.classesRow.status}</span></td><td><textarea data-note="classesFound" aria-label="What explains this divergence?">${esc(noteFor('classesFound'))}</textarea></td></tr>` : ''}
     </tbody></table>
     ${view.valueConclusion ? `<p style="font-size:12.5px;margin-top:8px">Their value conclusion (their figure, recorded for comparison only — never exported): <b>${esc(view.valueConclusion)}</b></p>` : ''}
     <button type="button" class="mini gold" id="notes-save" style="margin-top:8px">Save divergence notes</button>

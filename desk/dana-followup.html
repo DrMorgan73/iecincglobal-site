@@ -92,14 +92,14 @@
     <div class="card form-card" style="margin-bottom:26px">
       <h3>Add a buyer</h3>
       <form id="df-add-buyer">
-        <label>Buyer name<input name="name" required maxlength="120" placeholder="Company name"></label>
+        <label>Buyer name<input name="name" required maxlength="120" aria-label="Company name"></label>
         <label>Tier
           <select name="tier" id="df-add-tier"></select>
         </label>
-        <label>Status<input name="status" maxlength="200" placeholder="e.g. Identified — door verified"></label>
-        <label>Last action<textarea name="lastAction" rows="2" maxlength="2000" placeholder="What happened most recently, with the date"></textarea></label>
-        <label>Next step<textarea name="nextStep" rows="2" maxlength="2000" placeholder="The next move, and whose it is"></textarea></label>
-        <label>Note<textarea name="note" rows="2" maxlength="2000" placeholder="Anything worth remembering (optional)"></textarea></label>
+        <label>Status<input name="status" maxlength="200"></label>
+        <label>Last action<textarea name="lastAction" rows="2" maxlength="2000" aria-label="What happened most recently, with the date"></textarea></label>
+        <label>Next step<textarea name="nextStep" rows="2" maxlength="2000" aria-label="The next move, and whose it is"></textarea></label>
+        <label>Note<textarea name="note" rows="2" maxlength="2000" aria-label="Anything worth remembering (optional)"></textarea></label>
         <button class="btn" type="submit">Add buyer</button>
       </form>
     </div>
@@ -111,8 +111,8 @@
       <h3>Add a run entry</h3>
       <form id="df-add-run">
         <label>Date<input name="date" type="date" required></label>
-        <label>Summary<textarea name="summary" rows="2" maxlength="2000" placeholder="What the run covered" required></textarea></label>
-        <label>Changes<textarea name="changes" rows="3" maxlength="4000" placeholder="What changed: new doors, closed doors, replies, ranking moves"></textarea></label>
+        <label>Summary<textarea name="summary" rows="2" maxlength="2000" aria-label="What the run covered" required></textarea></label>
+        <label>Changes<textarea name="changes" rows="3" maxlength="4000" aria-label="What changed: new doors, closed doors, replies, ranking moves"></textarea></label>
         <button class="btn" type="submit">Add run entry</button>
       </form>
     </div>

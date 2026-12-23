@@ -392,7 +392,7 @@
         <h2>Command — Describe What You Want</h2>
         <p class="hint">Type or say it and the mixer does it: “mute host”, “layout split”, “play intro”, “fade out music over 3 seconds”, “record”. Media is found in the bin by name — no hunting through clips. Type “help” for the full list. External agents can drive the same commands through the MixerAPI (MCP server: scripts/podcast-mixer-mcp.mjs).</p>
         <div class="cmd-row">
-          <input id="cmdInput" type="text" placeholder="Describe what you want…" aria-label="Mixer command" autocomplete="off" />
+          <input id="cmdInput" type="text" aria-label="Mixer command" autocomplete="off" />
           <button class="btn primary" id="cmdRun" type="button">Run</button>
           <button class="btn" id="cmdMic" type="button">Voice</button>
           <button class="btn" id="magicBtn" type="button" title="One click: assigns mics and cameras, applies presets and levels, turns on ducking, loads intro music">Magic Auto-Setup</button>
@@ -454,8 +454,8 @@
         <h2>Titles &amp; Motion Effects</h2>
         <p class="hint">A lower-third title drawn into the program video — it is recorded with the take, not just shown in the preview. Recipe: <b>effect name + duration + easing</b> (e.g. Mask reveal, 0.5s, ease-out). Show plays the effect; Replay runs it again.</p>
         <div class="title-grid">
-          <label class="fld"><span>Title</span><input type="text" id="titleText" placeholder="e.g. Dr. Roberto Feliz" maxlength="60" autocomplete="off"></label>
-          <label class="fld"><span>Subtitle</span><input type="text" id="titleSub" placeholder="e.g. Medical Director, Boston Pain Clinic" maxlength="80" autocomplete="off"></label>
+          <label class="fld"><span>Title</span><input type="text" id="titleText" maxlength="60" autocomplete="off"></label>
+          <label class="fld"><span>Subtitle</span><input type="text" id="titleSub" maxlength="80" autocomplete="off"></label>
           <label class="fld"><span>Effect</span>
             <select id="titleEffect">
               <option value="scale-fade">Scale-in + Crossfade</option>

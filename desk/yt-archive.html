@@ -97,7 +97,7 @@
 
     <form class="card form-card" id="queue-form" style="margin-bottom:16px">
       <h3>Queue a download</h3>
-      <label>YouTube link<input id="q-url" type="url" maxlength="500" placeholder="https://www.youtube.com/@morgan36mah" required></label>
+      <label>YouTube link<input id="q-url" type="url" maxlength="500" required></label>
       <div class="row2">
         <label>Quality
           <select id="q-quality">
@@ -232,7 +232,7 @@ function catalogHtml(job){
     </table>` : '<div class="empty">' + (q ? 'No catalog rows match the search.' : 'No catalog rows were reported for this job.') + '</div>';
   return `
     <div class="catalog-tools">
-      <input type="search" placeholder="Search the catalog…" autocomplete="off"
+      <input type="search" aria-label="Search the catalog" autocomplete="off"
         data-search="${esc(job.id)}" value="${esc(SEARCHES.get(job.id) || '')}">
       <span class="job-sub" style="margin:0">${shown.length} of ${rows.length} videos</span>
     </div>

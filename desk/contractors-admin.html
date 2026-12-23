@@ -130,9 +130,9 @@
         <tbody><tr><td colspan="4">Loading…</td></tr></tbody>
       </table></div>
       <form class="claim-form" id="claimForm">
-        <input id="claimBusiness" type="text" placeholder="Company legal name" required maxlength="160" size="28">
-        <input id="claimEmail" type="email" placeholder="Owner email (optional)" maxlength="120" size="24">
-        <input id="claimNote" type="text" placeholder="Note (e.g. registered via portal, date)" maxlength="300" size="30">
+        <label class="field-label">Company legal name<input id="claimBusiness" type="text" required maxlength="160" size="28"></label>
+        <label class="field-label">Owner email (optional)<input id="claimEmail" type="email" maxlength="120" size="24"></label>
+        <label class="field-label">Note<input id="claimNote" type="text" maxlength="300" size="30"></label>
         <button class="mini" type="submit">Add IEC-registered company</button>
       </form>
       <div class="result-line" id="claimResult"></div>
@@ -286,12 +286,12 @@
       var act = '';
       if (pnext && !frozen) {
         if (PIPE_EVIDENCE[pnext]) {
-          act += '<input class="ev-input" type="text" placeholder="Evidence — ' + (pnext === 'questionnaire_answered' ? 'submission reference' : pnext === 'assessment_done' ? 'valuation reference' : 'verification note') + '" data-ev="' + esc(r.id) + '"> ';
+          act += '<input class="ev-input" type="text" aria-label="Evidence — ' + (pnext === 'questionnaire_answered' ? 'submission reference' : pnext === 'assessment_done' ? 'valuation reference' : 'verification note') + '" data-ev="' + esc(r.id) + '"> ';
         }
         act += '<button class="mini" data-padvance="' + esc(r.id) + '" data-next="' + pnext + '">Record: ' + esc(PIPE_LABEL[pnext]) + '</button><br>';
       }
       if (next === 'license_closed') {
-        act += '<input class="lic-input" type="number" min="1" step="1" placeholder="Owner gross $" data-gross="' + esc(r.id) + '"> ' +
+        act += '<input class="lic-input" type="number" min="1" step="1" aria-label="Owner gross $" data-gross="' + esc(r.id) + '"> ' +
           '<button class="mini" data-advance="' + esc(r.id) + '" data-next="license_closed">Close license</button>';
       } else if (next) {
         act += '<button class="mini" data-advance="' + esc(r.id) + '" data-next="' + next + '">' +
@@ -302,7 +302,7 @@
         act += '<span style="font-size:12px">Amount approved: <b>' + usd(r.approvedAmount) + '</b> (partner can see it)</span> ' +
           '<button class="mini danger" data-approved-clear="' + esc(r.id) + '">Clear approval</button>';
       } else {
-        act += '<input class="lic-input" type="number" min="1" step="1" placeholder="Approved amount $" data-approved-input="' + esc(r.id) + '"> ' +
+        act += '<input class="lic-input" type="number" min="1" step="1" aria-label="Approved amount $" data-approved-input="' + esc(r.id) + '"> ' +
           '<button class="mini" data-approved="' + esc(r.id) + '">Approve amount</button>';
       }
       act += '<br>';

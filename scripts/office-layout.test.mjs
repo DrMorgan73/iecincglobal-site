@@ -95,23 +95,24 @@ check("fresh GET → ok, layout null", r.statusCode === 200 && r.payload.ok === 
 const order = ["vault", "docs", "opps", "home"];
 r = await call("POST", { order, hidden: ["trade", "growth"] });
 check("POST save → 200 ok", r.statusCode === 200 && r.payload.ok === true, r);
-check("saved order starts with his picks (missing modules slot in after them by registry position, picks keep relative order — see checks below)",
-  JSON.stringify(r.payload.layout.order.slice(0, 3)) === JSON.stringify(order.slice(0, 3)) &&
+check("saved order starts with his first pick (missing modules slot in after their registry neighbours, picks keep relative order — see checks below)",
+  r.payload.layout.order[0] === "vault" &&
   r.payload.layout.order.indexOf("home") > r.payload.layout.order.indexOf("opps"), r.payload.layout);
 check("all modules present in stored order", r.payload.layout.order.length === X.MODULE_IDS.length, r.payload.layout.order);
 check("missing modules inserted at registry position — Dana — Follow-Up lands right after Dana — Opportunities",
   r.payload.layout.order.indexOf("dana-followup") === r.payload.layout.order.indexOf("opps") + 1, r.payload.layout.order);
-check("missing modules inserted at registry position — Data Asset Builder follows Dana — Follow-Up",
-  r.payload.layout.order.indexOf("data-builder") === r.payload.layout.order.indexOf("dana-followup") + 1, r.payload.layout.order);
-check("missing modules inserted at registry position — Questionnaire Submissions follows Data Asset Builder",
-  r.payload.layout.order.indexOf("questionnaire-submissions") === r.payload.layout.order.indexOf("data-builder") + 1, r.payload.layout.order);
-check("missing modules inserted at registry position — Contractors Admin follows Questionnaire Submissions",
-  r.payload.layout.order.indexOf("contractors-admin") === r.payload.layout.order.indexOf("questionnaire-submissions") + 1, r.payload.layout.order);
-check("missing modules inserted at registry position — Deals follows Contractors Admin",
-  r.payload.layout.order.indexOf("deals") === r.payload.layout.order.indexOf("contractors-admin") + 1, r.payload.layout.order);
-check("missing modules inserted at registry position — Suzy Chat right after Home, Demo Users after Suzy",
-  r.payload.layout.order.indexOf("suzy-chat") === r.payload.layout.order.indexOf("home") + 1 &&
-  r.payload.layout.order.indexOf("demo-users") === r.payload.layout.order.indexOf("suzy-chat") + 1, r.payload.layout.order);
+check("missing modules inserted at registry position — Deals follows Dana — Follow-Up",
+  r.payload.layout.order.indexOf("deals") === r.payload.layout.order.indexOf("dana-followup") + 1, r.payload.layout.order);
+check("missing modules inserted at registry position — Data Asset Builder follows Deals",
+  r.payload.layout.order.indexOf("data-builder") === r.payload.layout.order.indexOf("deals") + 1, r.payload.layout.order);
+check("missing modules inserted at registry position — Partners follows Contacts",
+  r.payload.layout.order.indexOf("contractors-admin") === r.payload.layout.order.indexOf("contacts") + 1, r.payload.layout.order);
+check("missing modules inserted at registry position — Questionnaire Submissions follows Partners",
+  r.payload.layout.order.indexOf("questionnaire-submissions") === r.payload.layout.order.indexOf("contractors-admin") + 1, r.payload.layout.order);
+check("missing modules inserted at registry position — Super Admin right after Lobby, INSNAPP Auto Office after Super Admin, Demo Users after Questionnaire Submissions",
+  r.payload.layout.order.indexOf("super-admin") === r.payload.layout.order.indexOf("home") + 1 &&
+  r.payload.layout.order.indexOf("office-insnapp-auto") === r.payload.layout.order.indexOf("super-admin") + 1 &&
+  r.payload.layout.order.indexOf("demo-users") === r.payload.layout.order.indexOf("questionnaire-submissions") + 1, r.payload.layout.order);
 check("his explicit picks keep their relative order",
   ["vault", "docs", "opps", "home"].every((id, i, a) => i === 0 || r.payload.layout.order.indexOf(a[i - 1]) < r.payload.layout.order.indexOf(id)), r.payload.layout.order);
 check("hidden stored", JSON.stringify(r.payload.layout.hidden) === JSON.stringify(["trade", "growth"]), r.payload.layout);
@@ -124,7 +125,7 @@ check("GET returns the saved layout", r.statusCode === 200 && r.payload.layout &
 r = await call("POST", { order: ["bogus", "home", "home", 42, null], hidden: ["organizer", "vault", "nope"] });
 check("unknown ids + duplicates dropped", !r.payload.layout.order.includes("bogus") && r.payload.layout.order.filter(x => x === "home").length === 1, r.payload.layout);
 check("retired 'organizer' id dropped everywhere", !r.payload.layout.order.includes("organizer") && !r.payload.layout.hidden.includes("organizer") && r.payload.layout.hidden.includes("vault"), r.payload.layout);
-check("registry holds exactly 27 modules, organizer retired", X.MODULE_IDS.length === 27 && !X.MODULE_IDS.includes("organizer"), X.MODULE_IDS);
+check("registry holds exactly 38 modules, organizer retired", X.MODULE_IDS.length === 38 && !X.MODULE_IDS.includes("organizer"), X.MODULE_IDS);
 
 /* --- saved-layout compatibility: a pre-consolidation document ---
    A layout saved while the Organizer still existed names the
@@ -138,7 +139,7 @@ blobMock.__blobs.set("office-layout.json", {
 });
 r = await call("GET");
 check("stale layout loads, retired id gone", r.statusCode === 200 && r.payload.layout && !r.payload.layout.order.includes("organizer") && !r.payload.layout.hidden.includes("organizer"), r.payload);
-check("stale layout keeps his real picks", r.payload.layout.order[0] === "vault" && r.payload.layout.order.length === 27 && r.payload.layout.hidden.includes("trade"), r.payload.layout);
+check("stale layout keeps his real picks", r.payload.layout.order[0] === "vault" && r.payload.layout.order.length === 38 && r.payload.layout.hidden.includes("trade"), r.payload.layout);
 
 /* --- stale layout self-heal: saved before dana-followup existed --- */
 const staleOrder = X.MODULE_IDS.filter(id => id !== "dana-followup");
@@ -182,7 +183,7 @@ check("organizer.html redirects to office.html", organizerHtml.includes("/desk/o
 check("organizer.html is only a redirect (no module grid left)", !organizerHtml.includes("org-groups") && !organizerHtml.includes("OFFICE_MODULES"), null);
 check("desk.js registry has no organizer module", !deskJs.includes("id: 'organizer'") && !deskJs.includes('id:"organizer"'), null);
 const deskIds = [...deskJs.matchAll(/\{ id: '([a-z0-9-]+)',/g)].map(m => m[1]);
-check("desk.js registry and API allowlist agree exactly (27 ids)", deskIds.length === X.MODULE_IDS.length && deskIds.every(id => X.MODULE_IDS.includes(id)), deskIds);
+check("desk.js registry and API allowlist agree exactly (38 ids)", deskIds.length === X.MODULE_IDS.length && deskIds.every(id => X.MODULE_IDS.includes(id)), deskIds);
 
 if (failures) { console.error(`\n${failures} failure(s)`); process.exit(1); }
 console.log("\nAll office-layout tests passed.");

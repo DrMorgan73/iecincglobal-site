@@ -74,18 +74,18 @@
     <div class="crm-layout">
       <form id="intake" class="card form-card" autocomplete="off">
         <h3>New opportunity</h3>
-        <label>Opportunity name<input id="intake-name" name="name" required maxlength="80" placeholder="e.g. Beacon St brownstone"></label>
+        <label>Opportunity name<input id="intake-name" name="name" required maxlength="80"></label>
         <div class="row2">
           <label>Type<select name="type"><option>Residential</option><option>Commercial</option><option>Land</option><option>Mixed-use</option></select></label>
           <label>Side<select name="side"><option>Sell</option><option>Buy</option></select></label>
         </div>
         <div class="row2">
-          <label>Value ($)<input name="value" type="number" min="0" step="1000" placeholder="750000"></label>
-          <label>Source<input name="source" maxlength="40" placeholder="LinkedIn, referral, NEXUS…"></label>
+          <label>Value ($)<input name="value" type="number" min="0" step="1000"></label>
+          <label>Source<input name="source" maxlength="40"></label>
         </div>
-        <label>Contact<input name="contact" maxlength="80" placeholder="Name · phone or email"></label>
+        <label>Contact<input name="contact" maxlength="80" aria-label="Name · phone or email"></label>
         <label>Deal Evaluator verdict<select name="verdict"><option value="unscored">Unscored</option><option value="solid">SOLID</option><option value="couldbe">COULD BE</option><option value="pass">DON'T WASTE YOUR TIME</option></select></label>
-        <label>Notes<textarea name="notes" rows="3" maxlength="500" placeholder="The math, the fit, the edge…"></textarea></label>
+        <label>Notes<textarea name="notes" rows="3" maxlength="500"></textarea></label>
         <button type="submit" class="btn">Add to pipeline →</button>
       </form>
       <div class="card pipeline-card">
@@ -101,7 +101,7 @@
         </div>
         <div class="hint opp-status" id="opp-status">Loading the pipeline…</div>
         <div class="opp-search">
-          <input id="opp-search" type="search" placeholder="Search name, type, side, contact, source, notes…" autocomplete="off">
+          <input id="opp-search" type="search" aria-label="Search name, type, side, contact, source, notes" autocomplete="off">
           <span class="opp-count" id="opp-count"></span>
         </div>
         <div id="pipeline"></div>
@@ -154,18 +154,18 @@ function renderOpps(){
   }
   $('pipeline').innerHTML = list.map(o => editingId === o.id ? `
     <form class="opp opp-edit-form" data-edit="${o.id}">
-      <input name="name" required maxlength="80" value="${esc(o.name)}" placeholder="Opportunity name">
+      <input name="name" required maxlength="80" value="${esc(o.name)}" aria-label="Opportunity name">
       <div class="row2">
         <select name="type">${['Residential','Commercial','Land','Mixed-use'].map(t => `<option${t === o.type ? ' selected' : ''}>${t}</option>`).join('')}</select>
         <select name="side">${['Sell','Buy'].map(t => `<option${t === o.side ? ' selected' : ''}>${t}</option>`).join('')}</select>
       </div>
       <div class="row2">
-        <input name="value" type="number" min="0" step="1000" value="${o.value === '' || o.value == null ? '' : esc(o.value)}" placeholder="Value ($)">
-        <input name="source" maxlength="40" value="${esc(o.source)}" placeholder="Source">
+        <input name="value" type="number" min="0" step="1000" value="${o.value === '' || o.value == null ? '' : esc(o.value)}" aria-label="Value ($)">
+        <input name="source" maxlength="40" value="${esc(o.source)}" aria-label="Source">
       </div>
-      <input name="contact" maxlength="80" value="${esc(o.contact)}" placeholder="Contact">
+      <input name="contact" maxlength="80" value="${esc(o.contact)}" aria-label="Contact">
       <select name="verdict">${Object.keys(VLABEL).map(v => `<option value="${v}"${v === o.verdict ? ' selected' : ''}>${VLABEL[v]}</option>`).join('')}</select>
-      <textarea name="notes" rows="3" maxlength="500" placeholder="Notes">${esc(o.notes)}</textarea>
+      <textarea name="notes" rows="3" maxlength="500" aria-label="Notes">${esc(o.notes)}</textarea>
       <div class="opp-actions">
         <button type="submit" class="opp-save">Save changes</button>
         <button type="button" class="opp-cancel" data-cancel="1">Cancel</button>

@@ -45,12 +45,17 @@
     <div class="card hero">
       <div>
         <h2 id="greet">Welcome back, DrMorgan.</h2>
-        <p id="greet-sub">Your command center is ready.</p>
+        <p id="greet-sub">Your control panel is ready.</p>
       </div>
-      <button class="btn small" data-action="shuffle-theme" title="Pick a random mood">🎨 Surprise me</button>
+      <span class="hint">IEC Suite · Control Panel</span>
     </div>
 
-    <div class="section-head"><h2>At a glance</h2><span class="hint">tap any card to open it</span></div>
+    <section class="card needs-strip" id="lobby-needs" aria-label="Decisions waiting for you"></section>
+
+    <div class="section-head"><h2>Offices</h2><span class="hint">one office for every asset — Super Admin opens from your Suite sign-in</span></div>
+    <div class="grid offices-dir" id="lobby-offices"></div>
+
+    <div class="section-head"><h2>Today</h2><span class="hint" id="today-briefing">Suzy’s briefing loads here</span></div>
     <div class="stats">
       <a class="stat" href="/desk/projects.html" style="text-decoration:none"><div class="stat-num" id="stat-projects">–</div><div class="stat-label">Projects tracked →</div></a>
       <a class="stat" href="/desk/team.html" style="text-decoration:none"><div class="stat-num" id="stat-crews">–</div><div class="stat-label">Agent crews →</div></a>
@@ -58,43 +63,26 @@
       <a class="stat" href="/desk/opportunities.html" style="text-decoration:none"><div class="stat-num gold" id="stat-value">$0</div><div class="stat-label">Pipeline value →</div></a>
       <a class="stat" href="/desk/contacts.html" style="text-decoration:none"><div class="stat-num gold" id="stat-contacts">0</div><div class="stat-label">Contacts →</div></a>
     </div>
+    <p class="hint" style="margin-top:12px">
+      <a href="/desk/suzy-chat.html" style="color:var(--gold)">Suzy’s briefing →</a> ·
+      <a href="/desk/meeting-room.html" style="color:var(--gold)">Calendar and video conference →</a> ·
+      <a href="/desk/news.html" style="color:var(--gold)">Mail and news alerts →</a>
+    </p>
 
     <div class="section-head"><h2>Quick actions</h2></div>
     <div class="grid actions">
       <a class="card action" href="/desk/opportunities.html"><span class="a-ico">➕</span><b>New opportunity</b><span>Add a deal to the pipeline</span></a>
       <a class="card action" href="/desk/contacts.html"><span class="a-ico">📇</span><b>New contact</b><span>Add someone to the CRM</span></a>
-      <a class="card action" href="/desk/contacts.html"><span class="a-ico">📤</span><b>Upload contacts</b><span>Import a CSV into the CRM</span></a>
-      <a class="card action" href="/desk/office.html"><span class="a-ico">🏢</span><b>Muse’s office</b><span>Leave work on my desk</span></a>
-      <a class="card action" href="/desk/team.html"><span class="a-ico">👥</span><b>Meet the team</b><span>Suzy, Vera, Tess, Rosa &amp; the crews</span></a>
-      <a class="card action" href="/desk/news.html"><span class="a-ico">📰</span><b>What's new</b><span>Latest Suite activity</span></a>
-      <button class="card action" data-action="shuffle-theme"><span class="a-ico">🎨</span><b>Change the mood</b><span>Shuffle the desktop colors</span></button>
+      <a class="card action" href="/desk/meeting-room.html"><span class="a-ico">🎥</span><b>Book a call</b><span>Start a video conference and send the invitation</span></a>
+      <a class="card action" href="/desk/suzy-chat.html"><span class="a-ico">💬</span><b>Chat with Suzy</b><span>Agenda, briefing, and the to-do list</span></a>
     </div>
 
-    <!-- Partner Portal admin — DrMorgan only (this page sits behind the Desk session).
-         Added 2026-11-30 on his order: easy access, kept in the Suite by itself. -->
-    <div style="margin:26px auto 6px;max-width:520px">
-      <table style="width:100%;border-collapse:collapse;font-size:13px;color:#9fb0c9">
-        <caption style="caption-side:top;text-align:left;padding:0 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#7d8ea9">Partner Portal — Admin</caption>
-        <tr>
-          <td style="padding:7px 10px;border:1px solid rgba(159,176,201,.22)">Admin sign-in</td>
-          <td style="padding:7px 10px;border:1px solid rgba(159,176,201,.22)"><a href="https://partners.iecincglobal.com/signin" target="_blank" rel="noopener" style="color:#e3c15c;text-decoration:none">partners.iecincglobal.com/signin</a></td>
-        </tr>
-        <tr>
-          <td style="padding:7px 10px;border:1px solid rgba(159,176,201,.22)">Admin dashboard</td>
-          <td style="padding:7px 10px;border:1px solid rgba(159,176,201,.22)"><a href="https://partners.iecincglobal.com/#/dashboard" target="_blank" rel="noopener" style="color:#e3c15c;text-decoration:none">partners.iecincglobal.com/#/dashboard</a></td>
-        </tr>
-        <tr>
-          <td style="padding:7px 10px;border:1px solid rgba(159,176,201,.22)">Desk — Contractors admin</td>
-          <td style="padding:7px 10px;border:1px solid rgba(159,176,201,.22)"><a href="/desk/contractors-admin.html" style="color:#e3c15c;text-decoration:none">iecincglobal.com/desk/contractors-admin.html</a></td>
-        </tr>
-      </table>
-    </div>
-
-    <footer>© 2026 International Empire Consultants, Inc. · IEC Suite</footer>
+    <footer>© 2026 International Empire Consultants, Inc. · IEC Suite · Developed by IEC, Inc.</footer>
   </main>
 </div>
 
 <script src="/desk/desk.js"></script>
+<script src="/desk/offices.js"></script>
 <script>
 /* Suzy walks into your office with the update — right after sign-in. Shows once per login. */
 (function(){
@@ -185,7 +173,7 @@
             <button data-c="New priority: ">New priority</button>
             <button data-c="">Nothing new</button>
           </div>
-          <textarea id="sc-note" placeholder="Tell me what's new…"></textarea>
+          <label class="field-label" for="sc-note">What's new?</label><textarea id="sc-note"></textarea>
           <div class="sc-row">
             <button class="btn sc-send" id="sc-send">Send to my Office inbox</button>
             <button class="btn sc-close" id="sc-close">Thanks, Suzy</button>
@@ -301,7 +289,13 @@
   const h = new Date().getHours();
   const w = h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
   $('greet').textContent = w + ', DrMorgan.';
-  $('greet-sub').textContent = new Date().toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'}) + " — here's your command center.";
+  $('greet-sub').textContent = new Date().toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'}) + " — here is your control panel.";
+  try{
+    const brief = await fetch('/desk/data/suzy.json', {cache:'no-store'}).then(r => r.json());
+    const waiting = (brief.needs_him || []).length;
+    $('today-briefing').textContent = 'Suzy\u2019s briefing from ' + (brief.date || 'today') +
+      (waiting ? ' · ' + waiting + ' items need you' : '');
+  }catch{}
 })();
 </script>
 </body>

@@ -53,12 +53,15 @@ import { layoutConfigured, readLayout, writeLayout } from "./_office-layout-stor
 /* ------------------------------------------------------------------ */
 
 const MODULE_IDS = [
-  "home", "suzy-chat", "demo-users", "demos", "super-admin", "games",
-  "opps", "dana-followup", "data-builder", "questionnaire-submissions", "contractors-admin", "deals", "contacts",
-  "projects", "team", "meeting", "podcast-mixer",
-  "office", "virtual",
-  "news", "growth", "strategy", "trade",
-  "yt-archive", "docs", "zipform", "vault"
+  "home", "super-admin",
+  "office-insnapp-auto", "office-iec", "office-medexec", "office-curavia", "office-arbexec",
+  "office-insnapp", "office-booklens", "office-foundation", "office-bpc", "office-fernandez",
+  "contacts", "contractors-admin", "questionnaire-submissions", "demo-users",
+  "opps", "dana-followup", "deals", "data-builder", "trade",
+  "docs", "vault", "zipform",
+  "team", "suzy-chat", "office", "news", "growth", "strategy", "projects",
+  "meeting", "podcast-mixer", "virtual", "games", "yt-archive", "demos",
+  "settings"
 ];
 
 /* ------------------------------------------------------------------ */

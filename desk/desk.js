@@ -10,51 +10,66 @@ const avatarFor = name => DESK + '/assets/team/' + String(name || '').toLowerCas
    office.html) renders its "Your office" grid from it — that grid
    carries the rearrange controls (drag / hide / reset, saved via
    api/office-layout.js). The standalone Organizer page was
-   retired 2026-11-09: the Suite Home IS the office. Ids must
+   retired 2026-11-09: the Suite Lobby is home, with one office per asset (December 23, 2026 rearrange). Ids must
    match the allowlist in api/office-layout.js. */
 const NAV_GROUPS = [
-  { sec: null, items: [
-    { id: 'home',      href: '/',                    icon: '🏠', label: 'Home',          page: 'home',      desc: 'Suite command center — at-a-glance stats and quick actions.' },
-    { id: 'suzy-chat', href: '/desk/suzy-chat.html', icon: '💬', label: 'Chat with Suzy', page: 'suzy-chat', desc: 'Talk to Suzy — she carries the agenda, the briefing and the to-do list.' },
-    { id: 'demo-users', href: '/desk/demo-users.html', icon: '🎟️', label: 'Demo Users',  page: 'demo-users', desc: 'Demo accounts and the permission matrix for all five assets — plus NDA signings and the activity feed.' },
-    { id: 'demos', href: '/desk/demos.html', icon: '🖥️', label: 'Demo Launcher', page: 'demos', desc: 'All five asset demos in one place — open any demo and present.' },
+  { sec: 'Lobby', items: [
+    { id: 'home', href: '/', icon: '🏠', label: 'Lobby', page: 'home', desc: 'Suite control panel — decisions waiting, every office, today, and quick actions.' },
     { id: 'super-admin', href: '/desk/super-admin.html', icon: '👑', label: 'Super Admin', page: 'super-admin', desc: 'Control panel for Super Admin of all IEC assets — one Suite sign-in, no second login.' },
-    { id: 'games', href: '/desk/games.html', icon: '🏓', label: 'Games', page: 'games', desc: 'Motion Arena — Ping Pong for the TV, phone controllers, and the USB/Android downloads.' },
-  ]},
-  { sec: 'Deals & People', items: [
-    { id: 'opps',     href: '/desk/opportunities.html', icon: '💼', label: 'Dana — Opportunities', page: 'opps', badgeId: 'nav-opps', desc: "Dana's pipeline — scouted employers and data buyers, ranked and followed up." },
-    { id: 'dana-followup', href: '/desk/dana-followup.html', icon: '🧭', label: 'Dana — Follow-Up', page: 'dana-followup', desc: "Follow-up board for Dana's buyer scouting — pipeline, decisions, run log." },
-    { id: 'data-builder', href: '/desk/data-builder.html', icon: '🧱', label: 'Data Asset Builder', page: 'data-builder', desc: 'Builds buyer-safe specimen packages from data counts — upload a counts document, screen, map, validate, assess (medical & non-medical).' },
-    { id: 'questionnaire-submissions', href: '/desk/questionnaire-submissions.html', icon: '📝', label: 'Questionnaire Submissions', page: 'questionnaire-submissions', desc: 'Every online data-evaluation questionnaire as it lands — segment, business and time received, straight from the database. Read-only.' },
-    { id: 'contractors-admin', href: '/desk/contractors-admin.html', icon: '🤝', label: 'Partners', page: 'contractors-admin', desc: 'IEC partner portal — partner registrations, agreement + NDA status, activation links, client pipeline, IEC duplicate guard and referral fees.' },
-    { id: 'deals',    href: '/desk/deals.html',         icon: '⚖️', label: 'Deals',        page: 'deals',    desc: "Judy's deal evaluator — verdicts on every scored opportunity." },
-    { id: 'contacts', href: '/desk/contacts.html',      icon: '📇', label: 'Contacts',     page: 'contacts', badgeId: 'nav-contacts', desc: "Rosa's CRM — people, companies and segments, kept clean." },
-  ]},
-  { sec: 'Work', items: [
-    { id: 'projects', href: '/desk/projects.html',     icon: '📁', label: 'Projects',     page: 'projects', desc: 'Every project, tracked in one place.' },
-    { id: 'team',     href: '/desk/team.html',          icon: '👥', label: 'Team',         page: 'team',     desc: 'The virtual crew — departments, agents and their briefings.' },
-    { id: 'meeting',  href: '/desk/meeting-room.html',  icon: '🎥', label: 'IEC Suite Video Conference', page: 'meeting', desc: 'Start a video conference and send guests an invitation link — plus the 8 AM standup boardroom.' },
-    { id: 'podcast-mixer', href: '/desk/podcast-mixer.html', icon: '🎙️', label: 'Podcast Mixer', page: 'podcast-mixer', desc: 'Audio-visual podcast board — two mic channels with volume, noise gate and EQ, camera switching, and recording with separate tracks.' },
   ]},
   { sec: 'Offices', items: [
-    { id: 'office',    href: '/desk/office.html',        icon: '🏢', label: "Muse's Office", page: 'office',    desc: "Muse's desk — leave work, watch the notes, meet the team she runs." },
-    { id: 'virtual',   href: '/desk/virtual-office.html', icon: '🏙️', label: 'Virtual Office', page: 'virtual',  desc: 'The 3D virtual office floor.' },
+    { id: 'office-insnapp-auto', href: '/desk/offices/insnapp-auto.html', icon: '🚗', label: 'INSNAPP Auto Office', page: 'office-insnapp-auto', desc: 'Tenants, drivers, store status, and Super Admin dispatch.' },
+    { id: 'office-iec', href: '/desk/offices/iec.html', icon: '🏛️', label: 'IEC Office', page: 'office-iec', desc: 'Company record, SAM and CAGE, data network, and partners.' },
+    { id: 'office-medexec', href: '/desk/offices/medexec.html', icon: '🩺', label: 'MEDEXEC Office', page: 'office-medexec', desc: 'Demo, expert registry, accuracy audit, and threat watch.' },
+    { id: 'office-curavia', href: '/desk/offices/curavia.html', icon: '💙', label: 'CURAVIA / CURA6 Office', page: 'office-curavia', desc: 'Pilot readiness, program fees, and signatures waiting.' },
+    { id: 'office-arbexec', href: '/desk/offices/arbexec.html', icon: '⚖️', label: 'ARBEXEC Office', page: 'office-arbexec', desc: 'Hospital principals, cases, and the IDR watch.' },
+    { id: 'office-insnapp', href: '/desk/offices/insnapp.html', icon: '📱', label: 'INSNAPP Office', page: 'office-insnapp', desc: 'Appointment recovery, matching, demos, and registry.' },
+    { id: 'office-booklens', href: '/desk/offices/booklens.html', icon: '📚', label: 'BookLens Office', page: 'office-booklens', desc: 'Pilot status and users.' },
+    { id: 'office-foundation', href: '/desk/offices/foundation.html', icon: '🕊️', label: 'Foundation Office', page: 'office-foundation', desc: 'Dr.Adriana Feliz Foundation,Inc — donations, scholarship, and filings.' },
+    { id: 'office-bpc', href: '/desk/offices/bpc.html', icon: '🏥', label: 'Boston Pain Clinic Office', page: 'office-bpc', desc: 'Strategic partner, internal only — website back office and Aprima items.' },
+    { id: 'office-fernandez', href: '/desk/offices/fernandez.html', icon: '🇩🇴', label: 'Fernández Office', page: 'office-fernandez', desc: 'Campaign status and the Claudia and counsel gate.' },
   ]},
-  { sec: 'Intel', items: [
-    { id: 'news',     href: '/desk/news.html',           icon: '📰', label: 'News',         page: 'news',     desc: "What's new in the Suite, plus Piper's daily WIIFM digest." },
-    { id: 'growth',   href: '/desk/growth.html',         icon: '🚀', label: 'Growth 24/7',  page: 'growth',   desc: 'The always-on growth board — campaigns and funnels.' },
-    { id: 'strategy', href: '/desk/strategy.html',       icon: '🎯', label: 'Strategy',     page: 'strategy', desc: 'Growth strategy and positioning, written down.' },
-    { id: 'trade',    href: '/desk/trade.html',          icon: '📈', label: 'Trade — PILOT Bot',  page: 'trade',    desc: "The PILOT trade bot — live crypto desk on Coinbase; stocks desk (Candidate A via Alpaca) in build. Sasha watches it." },
+  { sec: 'People & Partners', items: [
+    { id: 'contacts', href: '/desk/contacts.html', icon: '📇', label: 'Contacts', page: 'contacts', badgeId: 'nav-contacts', desc: "Rosa's CRM — people, companies and segments, kept clean." },
+    { id: 'contractors-admin', href: '/desk/contractors-admin.html', icon: '🤝', label: 'Partners', page: 'contractors-admin', desc: 'IEC partner portal — partner registrations, agreement + NDA status, activation links, client pipeline, IEC duplicate guard and referral fees.' },
+    { id: 'questionnaire-submissions', href: '/desk/questionnaire-submissions.html', icon: '📝', label: 'Questionnaire Submissions', page: 'questionnaire-submissions', desc: 'Every online data-evaluation questionnaire as it lands — segment, business and time received, straight from the database. Read-only.' },
+    { id: 'demo-users', href: '/desk/demo-users.html', icon: '🎟️', label: 'Demo Users', page: 'demo-users', desc: 'Demo accounts and the permission matrix for all five assets — plus NDA signings and the activity feed.' },
   ]},
-  { sec: 'Records', items: [
-    { id: 'yt-archive', href: '/desk/yt-archive.html',  icon: '📺', label: 'YT Archive', page: 'yt-archive', desc: 'The YouTube archive — library and download jobs.' },
-    { id: 'docs',       href: '/desk/documents.html',   icon: '📄', label: 'Documents',  page: 'docs',       desc: 'Suite documents and files.' },
-    { id: 'zipform',    href: '/desk/zipform.html',     icon: '📋', label: 'ZipForm',    page: 'zipform',    desc: 'Blank ZipForm forms library — all 251 MassForms (MAOR) and GBAR forms, in ZipForm order.' },
-    { id: 'vault',      href: '/desk/vault.html',       icon: '🔒', label: 'PDF Vault',  page: 'vault',      desc: 'The locked PDF vault.' },
+  { sec: 'Money & Deals', items: [
+    { id: 'opps', href: '/desk/opportunities.html', icon: '💼', label: 'Dana — Opportunities', page: 'opps', badgeId: 'nav-opps', desc: "Dana's pipeline — scouted employers and data buyers, ranked and followed up." },
+    { id: 'dana-followup', href: '/desk/dana-followup.html', icon: '🧭', label: 'Dana — Follow-Up', page: 'dana-followup', desc: "Follow-up board for Dana's buyer scouting — pipeline, decisions, run log." },
+    { id: 'deals', href: '/desk/deals.html', icon: '⚖️', label: 'Deals', page: 'deals', desc: "Judy's deal evaluator — verdicts on every scored opportunity." },
+    { id: 'data-builder', href: '/desk/data-builder.html', icon: '🧱', label: 'Data Asset Builder', page: 'data-builder', desc: 'Builds buyer-safe specimen packages from data counts — upload a counts document, screen, map, validate, assess (medical & non-medical).' },
+    { id: 'trade', href: '/desk/trade.html', icon: '📈', label: 'Trade — PILOT Bot', page: 'trade', desc: "The PILOT trade bot — live crypto desk on Coinbase; stocks desk (Candidate A via Alpaca) in build. Sasha watches it." },
+  ]},
+  { sec: 'Legal & Records', items: [
+    { id: 'docs', href: '/desk/documents.html', icon: '📄', label: 'Documents', page: 'docs', desc: 'Suite documents and files.' },
+    { id: 'vault', href: '/desk/vault.html', icon: '🔒', label: 'PDF Vault', page: 'vault', desc: 'The locked PDF vault.' },
+    { id: 'zipform', href: '/desk/zipform.html', icon: '📋', label: 'ZipForm', page: 'zipform', desc: 'Blank ZipForm forms library — all 251 MassForms (MAOR) and GBAR forms, in ZipForm order.' },
+  ]},
+  { sec: 'Agents & Crew', items: [
+    { id: 'team', href: '/desk/team.html', icon: '👥', label: 'Team', page: 'team', desc: 'The virtual crew — departments, agents and their briefings.' },
+    { id: 'suzy-chat', href: '/desk/suzy-chat.html', icon: '💬', label: 'Chat with Suzy', page: 'suzy-chat', desc: 'Talk to Suzy — she carries the agenda, the briefing and the to-do list.' },
+    { id: 'office', href: '/desk/office.html', icon: '🏢', label: "Muse's Office", page: 'office', desc: "Muse's desk — leave work, watch the notes, meet the team she runs." },
+    { id: 'news', href: '/desk/news.html', icon: '📰', label: 'News', page: 'news', desc: "What's new in the Suite, plus Piper's daily WIIFM digest." },
+    { id: 'growth', href: '/desk/growth.html', icon: '🚀', label: 'Growth 24/7', page: 'growth', desc: 'The always-on growth board — campaigns and funnels.' },
+    { id: 'strategy', href: '/desk/strategy.html', icon: '🎯', label: 'Strategy', page: 'strategy', desc: 'Growth strategy and positioning, written down.' },
+    { id: 'projects', href: '/desk/projects.html', icon: '📁', label: 'Projects', page: 'projects', desc: 'Every project, tracked in one place.' },
+  ]},
+  { sec: 'Studio', items: [
+    { id: 'meeting', href: '/desk/meeting-room.html', icon: '🎥', label: 'IEC Suite Video Conference', page: 'meeting', desc: 'Start a video conference and send guests an invitation link — plus the 8 AM standup boardroom.' },
+    { id: 'podcast-mixer', href: '/desk/podcast-mixer.html', icon: '🎙️', label: 'Podcast Mixer', page: 'podcast-mixer', desc: 'Audio-visual podcast board — two mic channels with volume, noise gate and EQ, camera switching, and recording with separate tracks.' },
+    { id: 'virtual', href: '/desk/virtual-office.html', icon: '🏙️', label: 'Virtual Office', page: 'virtual', desc: 'The 3D virtual office floor.' },
+    { id: 'games', href: '/desk/games.html', icon: '🏓', label: 'Games', page: 'games', desc: 'Motion Arena — Ping Pong for the TV, phone controllers, and the USB/Android downloads.' },
+    { id: 'yt-archive', href: '/desk/yt-archive.html', icon: '📺', label: 'YT Archive', page: 'yt-archive', desc: 'The YouTube archive — library and download jobs.' },
+    { id: 'demos', href: '/desk/demos.html', icon: '🖥️', label: 'Demo Launcher', page: 'demos', desc: 'All five asset demos in one place — open any demo and present.' },
+  ]},
+  { sec: 'Settings', items: [
+    { id: 'settings', href: '/desk/settings.html', icon: '⚙️', label: 'Settings', page: 'settings', desc: 'Appearance, layout rearrange, account, and passkey.' },
   ]},
 ];
 const NAV = NAV_GROUPS.flatMap(g => g.items);
-const OFFICE_MODULES = NAV_GROUPS.flatMap(g => g.items.map(n => ({ ...n, group: g.sec || 'Everyday' })));
+const OFFICE_MODULES = NAV_GROUPS.flatMap(g => g.items.map(n => ({ ...n, group: g.sec })));
 const MODULE_DEFAULT_ORDER = OFFICE_MODULES.map(m => m.id);
 
 /* ---- Verified CRM contacts count ----
@@ -245,13 +260,13 @@ function saveCustom(gold, teal){
 }
 
 function setTheme(t){
-  if(!THEMES.includes(t)) t = 'midnight';
+  if(!THEMES.includes(t)) t = 'iec';
   document.documentElement.dataset.theme = t;
   try{ localStorage.setItem('morgan-desk-theme', t); }catch{}
   document.querySelectorAll('#themes button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   applyCustom();
 }
-try{ setTheme(localStorage.getItem('morgan-desk-theme') || 'midnight'); }catch{ setTheme('midnight'); }
+try{ setTheme(localStorage.getItem('morgan-desk-theme') || 'iec'); }catch{ setTheme('iec'); }
 (function wirePickers(){
   const g = document.getElementById('pick-gold'), t = document.getElementById('pick-teal'), r = document.getElementById('pick-reset');
   if(g) g.addEventListener('input', () => saveCustom(g.value, undefined));
@@ -388,4 +403,14 @@ const loadOpps = () => { try { return JSON.parse(localStorage.getItem(OPP_KEY)) 
     const [n, txt] = ACTIVITY[ai++ % ACTIVITY.length];
     window.suzyToast(n, txt);
   }, 3 * 60 * 1000 + Math.random() * 2 * 60 * 1000);
+})();
+
+/* ---- moods live under Settings (rearrange, December 23, 2026) ----
+   The sidebar copy is moved into the Settings page when that page is
+   open, and removed on every other page. Listeners move with the
+   node, so the switcher keeps working in its new home. */
+(function relocateThemes(){
+  const box = $('themes'); if(!box) return;
+  const slot = $('settings-themes');
+  if(slot) slot.appendChild(box); else box.remove();
 })();
