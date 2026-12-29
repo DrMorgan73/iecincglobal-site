@@ -545,6 +545,12 @@
           <button class="btn small" type="button" data-social-cut="1080x1920">Social cut 9:16 record</button>
           <button class="btn small" type="button" data-social-cut="1080x1080">Social cut 1:1 record</button>
         </div>
+        <div class="montage-controls">
+          <span class="kv">Podcast edit:</span>
+          <button class="btn small" id="chaptersBtn" type="button">Chapters + show notes (.txt)</button>
+          <button class="btn small" id="audiogramBtn" type="button">Audiogram clip 15s (1:1)</button>
+          <span class="kv">Silence &gt;2s and “um/uh” in captions auto-mark on the timeline for cutting. Per-take exports below: WAV −14 / −16 LUFS podcast, MP3, stems. Multi-mic levels/EQ/gate: console strips; music ducking: Sequence &amp; Export.</span>
+        </div>
         <div class="montage-controls" id="publishChecklist" aria-label="Publish checklist"></div>
       </section>
 
@@ -2222,8 +2228,10 @@
           var txt = "";
           for (var i = ev.resultIndex; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
           caption.text = txt.trim();
-          if (ev.results[ev.results.length - 1].isFinal && caption.text)
+          if (ev.results[ev.results.length - 1].isFinal && caption.text) {
             caption.lines.push({ t: (performance.now() - caption.startedAt) / 1000, text: caption.text });
+            if (/\b(um+|uh+|erm+)\b/i.test(caption.text)) addMarker("um", caption.text.slice(0, 60));
+          }
         };
         rec.onerror = function (e) { document.getElementById("captionState").textContent = "Captions error: " + e.error; };
         rec.start(); caption.rec = rec; this.textContent = "Stop live captions";
@@ -2247,6 +2255,37 @@
           document.getElementById("montageRecordBtn").click();
         });
       });
+      document.getElementById("chaptersBtn").addEventListener("click", function () {
+        var lines = ["Show notes — " + new Date().toLocaleString(), "", "Chapters:"];
+        var acc = 0;
+        rundown.forEach(function (sc) { lines.push(fmtTime(acc) + " " + sc.name + (sc.guest ? " — " + sc.guest + (sc.role ? ", " + sc.role : "") : "")); acc += sc.dur; });
+        lines.push("", "Markers (silence / um / scenes — cut points):");
+        markers.forEach(function (m) { lines.push(fmtTime(m.takeT !== null ? m.takeT : m.t) + " [" + m.kind + "] " + m.label); });
+        lines.push("", "Transcript:");
+        caption.lines.forEach(function (l) { lines.push(fmtTime(l.t) + " " + l.text); });
+        downloadBlob(new Blob([lines.join("\n") + "\n"], { type: "text/plain" }), "show-notes-chapters.txt");
+      });
+      document.getElementById("audiogramBtn").addEventListener("click", function () {
+        ensureCtx();
+        var sel = document.getElementById("seqSize"); sel.value = "1080x1080"; document.getElementById("seqApply").click();
+        var stream = programCanvas.captureStream(30);
+        master.recDest.stream.getAudioTracks().forEach(function (t) { stream.addTrack(t); });
+        var rec = new MediaRecorder(stream), chunks = [];
+        rec.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
+        rec.onstop = function () { downloadBlob(new Blob(chunks, { type: rec.mimeType }), "audiogram." + (rec.mimeType.indexOf("mp4") >= 0 ? "mp4" : "webm")); showNotice("<strong>Audiogram clip saved</strong> (15s, 1:1, program + captions)."); };
+        rec.start(); showNotice("<strong>Recording audiogram 15s…</strong> play the clip/montage now.");
+        setTimeout(function () { if (rec.state !== "inactive") rec.stop(); }, 15000);
+      });
+      /* Silence auto-marker while recording */
+      var silenceSince = null, silenceMarked = false;
+      setInterval(function () {
+        if (typeof recSet === "undefined" || !recSet) { silenceSince = null; return; }
+        var lvl = 0; channels.forEach(function (ch) { if (ch.kind === "voice") lvl = Math.max(lvl, ch._level || 0); });
+        if (lvl < 0.005) {
+          if (!silenceSince) { silenceSince = Date.now(); silenceMarked = false; }
+          else if (!silenceMarked && Date.now() - silenceSince > 2000) { silenceMarked = true; addMarker("silence", "silence >2s — cut candidate"); }
+        } else silenceSince = null;
+      }, 500);
       /* Publish checklist */
       var checks = ["Levels −12 dB, no clip", "Intro / outro in timeline", "Guest lower-thirds spelled right", "Captions SRT downloaded", "Thumbnail captured", "Take downloaded / cloud saved", "Title + description written", "Publish"];
       var wrap = document.getElementById("publishChecklist");
@@ -3330,7 +3369,7 @@
         });
       });
       head.appendChild(delBtn);
-      [["mix", "Export mix WAV (−14 LUFS)"], ["stems", "Export stems WAV"]].forEach(function (spec) {
+      [["mix", "Export mix WAV (−14 LUFS)"], ["mix16", "Podcast WAV (−16 LUFS)"], ["mp3", "Podcast MP3 (−16 LUFS)"], ["stems", "Export stems WAV"]].forEach(function (spec) {
         var xb = document.createElement("button");
         xb.className = "btn small"; xb.type = "button"; xb.textContent = spec[1];
         xb.addEventListener("click", function () {
@@ -4763,6 +4802,19 @@
       var p2 = p1.filter(function (p) { return p > relGate; });
       return p2.length ? gatedLufs(p2) : gatedLufs(p1);
     }
+    async function encodeMp3(buf) {
+      var lame = await import("https://esm.sh/lamejs@1.2.1");
+      var enc = new lame.Mp3Encoder(Math.min(2, buf.numberOfChannels), buf.sampleRate, 128);
+      var L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L;
+      var parts = [], block = 1152;
+      function to16(f) { var o = new Int16Array(f.length); for (var i = 0; i < f.length; i++) o[i] = Math.max(-32768, Math.min(32767, f[i] * 32767)); return o; }
+      for (var i = 0; i < L.length; i += block) {
+        var d = enc.encodeBuffer(to16(L.subarray(i, i + block)), to16(R.subarray(i, i + block)));
+        if (d.length) parts.push(new Uint8Array(d));
+      }
+      var end = enc.flush(); if (end.length) parts.push(new Uint8Array(end));
+      return new Blob(parts, { type: "audio/mpeg" });
+    }
     async function exportTake(meta, preset) {
       ensureCtx();
       var audioTracks = meta.tracks.filter(function (t) { return t.kind === "audio"; });
@@ -4785,7 +4837,8 @@
       var lufs = await measureLoudness(mbuf);
       var gainDb = 0, clamped = false;
       if (lufs !== null && isFinite(lufs)) {
-        gainDb = -14 - lufs;
+        var targetLufs = (preset === "mix16" || preset === "mp3") ? -16 : -14;
+        gainDb = targetLufs - lufs;
         var peak = 0;
         for (var c = 0; c < mbuf.numberOfChannels; c++) {
           var d = mbuf.getChannelData(c);
@@ -4799,14 +4852,19 @@
           for (var k2 = 0; k2 < d2.length; k2++) d2[k2] *= g;
         }
       }
+      if (preset === "mp3") {
+        var mp3 = await encodeMp3(mbuf);
+        downloadBlob(mp3, "take" + meta.takeNum + "-podcast-16LUFS.mp3");
+        return { ok: true, preset: "mp3", targetLufs: -16, bytes: mp3.size, message: "Take " + meta.takeNum + " MP3 exported at −16 LUFS (128 kbps)." };
+      }
       var wav = audioBufferToWav(mbuf);
-      downloadBlob(wav, "take" + meta.takeNum + "-mix-14LUFS.wav");
+      downloadBlob(wav, "take" + meta.takeNum + "-mix" + targetLufs + "LUFS.wav");
       return {
         ok: true, preset: "mix", measuredLufs: lufs === null ? null : Math.round(lufs * 10) / 10,
-        appliedGainDb: Math.round(gainDb * 10) / 10, targetLufs: -14, clamped: clamped,
+        appliedGainDb: Math.round(gainDb * 10) / 10, targetLufs: targetLufs, clamped: clamped,
         bytes: wav.size,
         message: "Take " + meta.takeNum + " mix exported: measured " + (lufs === null ? "—" : lufs.toFixed(1) + " LUFS") +
-          ", gain " + (gainDb >= 0 ? "+" : "") + gainDb.toFixed(1) + " dB → −14 LUFS" + (clamped ? " (clamped at −1 dBFS peak)" : "") + "."
+          ", gain " + (gainDb >= 0 ? "+" : "") + gainDb.toFixed(1) + " dB → " + targetLufs + " LUFS" + (clamped ? " (clamped at −1 dBFS peak)" : "") + "."
       };
     }
     function downloadBlob(blob, name) {
