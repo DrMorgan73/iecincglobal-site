@@ -57,8 +57,8 @@ async function validSession(value) {
   return timingSafeEqual(sig, expected);
 }
 
-async function servePage(request, path, extraHeaders) {
-  const res = await fetch(new URL(path, request.url));
+async function servePage(request, path, extraHeaders, internalHeaders) {
+  const res = await fetch(new URL(path, request.url), internalHeaders ? { headers: internalHeaders } : undefined);
   // The sub-fetch transparently decodes the body, but the original
   // content-encoding/content-length headers survive on the Response.
   // Strip them so browsers don't try to decode an already-decoded body
@@ -101,9 +101,18 @@ export default async function middleware(request) {
   const authed = session && (await validSession(session));
   if (pathname === HIDDEN_MIXER_PATH || pathname === HIDDEN_MIXER_PATH + '/') {
     if (!authed) return Response.redirect(new URL('/desk/login.html?next=' + encodeURIComponent(HIDDEN_MIXER_PATH), request.url));
-    return servePage(request, '/desk/podcast-mixer.html', { 'x-robots-tag': 'noindex, nofollow, noarchive', 'cache-control': 'private, no-store' });
+    // Internal sub-fetch must prove itself: /desk/podcast-mixer.html
+    // 404s for everyone else (below), including this fetch without
+    // the signed header — that was the signed-in "Not found" bug.
+    const internal = await hmacHex(process.env.DESK_SESSION_SECRET, 'hidden-mixer-internal');
+    return servePage(request, '/desk/podcast-mixer.html', { 'x-robots-tag': 'noindex, nofollow, noarchive', 'cache-control': 'private, no-store' }, { 'x-iec-mixer-internal': internal });
   }
-  if (pathname === '/desk/podcast-mixer.html') return new Response('Not found', { status: 404, headers: { 'x-robots-tag': 'noindex, nofollow, noarchive' } });
+  if (pathname === '/desk/podcast-mixer.html') {
+    const secret = process.env.DESK_SESSION_SECRET;
+    const internal = request.headers.get('x-iec-mixer-internal');
+    if (secret && internal && timingSafeEqual(internal, await hmacHex(secret, 'hidden-mixer-internal'))) return undefined;
+    return new Response('Not found', { status: 404, headers: { 'x-robots-tag': 'noindex, nofollow, noarchive' } });
+  }
   if (authed) return undefined;
   // Public visitors get the public home page at the root.
   // The Suite sign-in stays one click away via "Team sign-in".
