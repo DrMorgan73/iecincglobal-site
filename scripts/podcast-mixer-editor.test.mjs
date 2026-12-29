@@ -12,4 +12,5 @@ for(const x of ['data-mixer-mode="live"','data-mixer-mode="recorded"','Cameras Â
 for(const x of ['Upload Anywhere','uploadPickerBtn','drive.google.com','dropbox.com','onedrive.live.com','icloud.com/iclouddrive','directLinkBtn','importDirectLink','dropOverlay','cloudMediaUploadBtn','cloudMediaRefreshBtn','cloudMediaOpenBtn','podcast-media/']) assert.ok(html.includes(x),'upload: '+x);
 assert.ok(!/placeholder=/i.test(html),'zero placeholder attributes');
 for(const x of ['podcast-projects','podcast-project-save','podcast-project-delete','podcast-media-list','stripProjectSecrets','hasSession(req)']) assert.ok(api.includes(x),'cloud api: '+x);
+for(const x of ['Upload files (multiple)','accept="audio/*,video/*,image/*" multiple','Opened in mixer','media-preview','syncEntryDuration','outAuto','batchHasVisual','openInMixer','cloudMediaSelect" multiple','Import link(s)']) assert.ok(html.includes(x),'multi-upload opens in mixer: '+x);
 console.log('podcast mixer editor/save tests PASS');

@@ -238,6 +238,8 @@
       .media-row .meta b { display: block; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 460px; }
       .media-row .meta span { font-size: 12px; color: var(--ink-faint); font-family: "IBM Plex Mono", monospace; }
       .media-thumb { width: 72px; height: 40px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); }
+      .media-preview { width: 176px; max-width: 100%; height: 99px; object-fit: cover; background: #000; border-radius: 6px; border: 1px solid var(--line); }
+      audio.media-preview { height: 38px; background: transparent; }
       .empty { color: var(--ink-faint); font-size: 13.5px; padding: 6px 0; }
       .guide { display: grid; gap: 6px; font-size: 13.5px; color: var(--ink-soft); }
       .guide b { color: var(--ink); }
@@ -590,15 +592,15 @@
 
       <section class="panel" aria-label="Media bin">
         <h2>Media Bin</h2>
-        <p class="hint">Upload audio clips, pictures, and video clips to use live. Files stay in this browser tab unless you choose Save media to IEC Suite cloud. Audio clips play into the program mix like the soundboard pads. A picture or video clip takes over the program video — and is recorded — until you hide or stop it.</p>
+        <p class="hint"><b>Upload multiple files at once</b> — video, audio and pictures. Every file opens inside the mixer below and is added to the montage timeline automatically, in upload order, ready to mix and edit. Files stay in this browser tab unless you choose Save media to IEC Suite cloud.</p>
         <div class="btn-row" style="margin-bottom:12px; max-width:520px;">
-          <button class="btn primary small" id="mediaUploadBtn" type="button">Upload media</button>
+          <button class="btn primary small" id="mediaUploadBtn" type="button">Upload files (multiple)</button>
         </div>
         <div class="panel" aria-label="Upload anywhere" style="box-shadow:none;margin-bottom:12px">
           <h2>Upload Anywhere</h2>
           <p class="hint">Drag and drop files anywhere on this page, paste files, or use the system picker. On iPhone/iPad/Mac, the picker can open iCloud Drive, Google Drive, Dropbox and OneDrive when those apps are installed. No cloud password is asked here.</p>
           <div class="project-grid">
-            <button class="btn primary" id="uploadPickerBtn" type="button">Upload from computer / phone / cloud drive</button>
+            <button class="btn primary" id="uploadPickerBtn" type="button">Upload multiple from computer / phone / cloud drive</button>
             <a class="btn" href="https://drive.google.com/drive/my-drive" target="_blank" rel="noopener">Google Drive</a>
             <a class="btn" href="https://www.dropbox.com/home" target="_blank" rel="noopener">Dropbox</a>
             <a class="btn" href="https://onedrive.live.com/" target="_blank" rel="noopener">OneDrive</a>
@@ -606,25 +608,25 @@
           </div>
           <p class="hint" style="margin-top:8px">Open a drive, download or share the file to this device, then drop it here or use Upload. Direct file links import below when the source allows browser access.</p>
           <div class="project-grid">
-            <input type="text" id="directLinkInput" aria-label="Direct media link">
-            <button class="btn" id="directLinkBtn" type="button">Import link</button>
+            <input type="text" id="directLinkInput" aria-label="Direct media link or links">
+            <button class="btn" id="directLinkBtn" type="button">Import link(s)</button>
           </div>
           <div class="project-grid" style="margin-top:8px">
             <button class="btn primary" id="cloudMediaUploadBtn" type="button">Save media to IEC Suite cloud</button>
             <button class="btn" id="cloudMediaRefreshBtn" type="button">List IEC Suite cloud</button>
-            <select id="cloudMediaSelect" aria-label="IEC Suite cloud media"><option value="">IEC Suite cloud media</option></select>
+            <select id="cloudMediaSelect" multiple size="4" aria-label="IEC Suite cloud media (choose one or more)"><option value="">IEC Suite cloud media</option></select>
             <button class="btn" id="cloudMediaOpenBtn" type="button">Open cloud file</button>
             <span class="project-state" id="uploadState"></span>
           </div>
         </div>
         <input type="file" id="mediaFileInput" accept="audio/*,video/*,image/*" multiple>
-        <div id="mediaBin"><p class="empty">No media yet. Upload a clip or picture to use it live.</p></div>
+        <div id="mediaBin"><p class="empty">No media yet. Upload multiple video, audio or picture files — they open here and on the montage timeline.</p></div>
         <p class="hint" id="mediaOverlayState" style="margin-top:10px;">Program video: cameras.</p>
       </section>
 
       <section class="panel" aria-label="Montage editor">
         <h2>Montage Editor — Multi-Track Timeline</h2>
-        <p class="hint">Add uploaded clips/pictures/audio from the Media Bin. V1 plays in order; V2 overlays (PiP) and A1 audio start at their Start time. Everything drawn here is in the recorded program. Browser limits, honestly: no true optical stabilization or motion-tracked face crop in a web page (Close-up is a zoom/pan crop; Smooth zoom only eases keyframe moves), color is canvas-filter correction + LUT-style presets (not .cube LUT files), export records in real time at the Sequence frame size (16:9, 9:16 vertical, 1:1 square in Sequence &amp; Export above) — no faster-than-real-time transcode.</p>
+        <p class="hint">Uploaded files land here automatically. Press Play montage to mix them in order; trim, split, reorder, change track, volume, transition, color and titles on each clip. Audio uploaded with video/pictures mixes under them on A1; audio-only uploads play in sequence. V1 plays in order; V2 overlays (PiP) and A1 audio start at their Start time. Everything drawn here is in the recorded program. Browser limits, honestly: no true optical stabilization or motion-tracked face crop in a web page (Close-up is a zoom/pan crop; Smooth zoom only eases keyframe moves), color is canvas-filter correction + LUT-style presets (not .cube LUT files), export records in real time at the Sequence frame size (16:9, 9:16 vertical, 1:1 square in Sequence &amp; Export above) — no faster-than-real-time transcode.</p>
         <div class="montage-controls">
           <button class="btn primary small" id="montagePlayBtn" type="button">▶ Play montage</button>
           <button class="btn small" id="montagePauseBtn" type="button">Pause</button>
@@ -635,7 +637,7 @@
           <span class="kv" id="montageTime">0:00 / 0:00</span>
         </div>
         <input type="range" id="montageSeek" min="0" max="0" step="0.1" value="0" style="width:100%" aria-label="Montage seek">
-        <div id="montageList"><p class="empty">Timeline empty. Upload media above, then “+ Timeline” on a clip.</p></div>
+        <div id="montageList"><p class="empty">Timeline empty. Upload files above — they open in the mixer and land here automatically.</p></div>
         <div class="montage-controls">
           <label class="btn small">Logo <input type="file" id="montageLogoInput" accept="image/*" style="max-width:170px"></label>
           <select id="montageLogoPos" aria-label="Logo position"><option value="tr">Logo top-right</option><option value="tl">Logo top-left</option><option value="br">Logo bottom-right</option><option value="bl">Logo bottom-left</option><option value="off">Logo off</option></select>
@@ -1800,14 +1802,27 @@
       if (t.indexOf("audio/") === 0) return "audio";
       if (t.indexOf("image/") === 0) return "image";
       if (t.indexOf("video/") === 0) return "video";
+      var ext = (String(file.name || "").split(".").pop() || "").toLowerCase();
+      if (["mp3","wav","m4a","aac","ogg","oga","flac","aif","aiff","opus","weba"].indexOf(ext) >= 0) return "audio";
+      if (["jpg","jpeg","png","gif","webp","bmp","svg","avif","heic","heif"].indexOf(ext) >= 0) return "image";
+      if (["mp4","mov","m4v","webm","mkv","avi","mpg","mpeg"].indexOf(ext) >= 0) return "video";
       return null;
+    }
+    function syncEntryDuration(item) {
+      if (!(item.duration > 0) || typeof montage === "undefined") return;
+      var changed = false;
+      montage.entries.forEach(function (e) {
+        if (e.itemId === item.id && e.outAuto) { e.out = item.duration; e.outAuto = false; changed = true; }
+      });
+      if (changed && typeof renderMontage === "function") renderMontage();
     }
     function mediaKindLabel(kind) {
       return kind === "audio" ? "Audio clip" : (kind === "image" ? "Picture" : "Video clip");
     }
 
-    function addMediaFiles(fileList, source, ref) {
+    function addMediaFiles(fileList, source, ref, opts) {
       var rejected = [];
+      var added = [];
       Array.prototype.forEach.call(fileList, function (file) {
         var kind = mediaKindOf(file);
         if (!kind) { rejected.push(file.name); return; }
@@ -1819,10 +1834,11 @@
           playing: false, decodeFailed: false
         };
         mediaItems.push(item);
+        added.push(item);
         if (kind === "audio") {
-          ensureCtx();
-          file.arrayBuffer().then(function (ab) { return AC.decodeAudioData(ab); }).then(function (buf) {
-            item.buffer = buf; item.duration = buf.duration; renderMediaBin();
+          try { ensureCtx(); } catch (e) { item.decodeFailed = true; }
+          if (!item.decodeFailed) file.arrayBuffer().then(function (ab) { return AC.decodeAudioData(ab); }).then(function (buf) {
+            item.buffer = buf; item.duration = buf.duration; syncEntryDuration(item); renderMediaBin();
           }).catch(function () {
             item.decodeFailed = true;
             showNotice("<strong>Couldn't decode</strong> " + escHtml(item.name) + " — this browser can't play that audio format. It stays in the bin but won't play.");
@@ -1840,6 +1856,8 @@
           v.addEventListener("loadedmetadata", function () {
             /* MediaRecorder-style files report Infinity — say so honestly. */
             item.duration = isFinite(v.duration) ? v.duration : -1;
+            syncEntryDuration(item);
+            try { if (v.currentTime === 0 && isFinite(v.duration) && v.duration > 0.2) v.currentTime = 0.1; } catch (e) {}
             renderMediaBin();
           });
           v.addEventListener("ended", function () { if (mediaOverlay === item) hideMediaOverlay(); });
@@ -1847,9 +1865,33 @@
         }
       });
       renderMediaBin();
+      if (added.length && (!opts || opts.openInMixer !== false)) {
+        /* Every uploaded file opens inside the mixer: preview in the bin,
+           first picture/video in the program, and every file on the
+           montage timeline in upload order, ready to mix and edit. */
+        var batchHasVisual = added.some(function (x) { return x.kind !== "audio"; });
+        var baseStart = (typeof montage !== "undefined" && typeof montageTotal === "function") ? montageTotal() : 0;
+        added.forEach(function (item) {
+          var pending = (typeof pendingTimeline !== "undefined" && pendingTimeline) ? pendingTimeline.some(function (e) { return e.itemName === item.name && (!e.itemKind || e.itemKind === item.kind); }) : false;
+          if (pending) return; /* saved project edit relinks instead of duplicating */
+          if (item.kind === "audio" && batchHasVisual) addToMontage(item, true, { track: "A1", startAt: baseStart });
+          else addToMontage(item, true);
+        });
+        var firstVisual = added.filter(function (x) { return x.kind !== "audio"; })[0];
+        if (firstVisual) showMediaOverlay(firstVisual);
+        try {
+          if (typeof setMixerMode === "function") {
+            setMixerMode("recorded", true);
+            var grp = document.getElementById("group-montage"); if (grp) grp.open = true;
+          }
+        } catch (e) {}
+        showNotice("<strong>Opened in mixer:</strong> " + added.length + " file(s) added to the montage timeline — press Play montage, or trim / reorder / mix each clip below.");
+        if (typeof scheduleProjectSave === "function") scheduleProjectSave();
+      }
       if (rejected.length) {
         showNotice("<strong>Not added:</strong> " + rejected.map(escHtml).join(", ") + " — the media bin takes audio, video, and picture files only.");
       }
+      return added;
     }
 
     function renderMediaBin() {
@@ -1858,7 +1900,7 @@
       if (!mediaItems.length) {
         var p = document.createElement("p");
         p.className = "empty";
-        p.textContent = "No media yet. Upload a clip or picture to use it live.";
+        p.textContent = "No media yet. Upload multiple video, audio or picture files — they open here and on the montage timeline.";
         bin.appendChild(p);
         updateOverlayState();
         return;
@@ -1869,8 +1911,20 @@
         row.setAttribute("data-media-id", item.id);
         if (item.kind === "image") {
           var th = document.createElement("img");
-          th.className = "media-thumb"; th.src = item.url; th.alt = "";
+          th.className = "media-preview"; th.src = item.url; th.alt = item.name;
           row.appendChild(th);
+        } else if (item.kind === "video") {
+          var pv = document.createElement("video");
+          pv.className = "media-preview"; pv.src = item.url; pv.controls = true;
+          pv.preload = "metadata"; pv.playsInline = true;
+          pv.setAttribute("aria-label", "Preview " + item.name);
+          row.appendChild(pv);
+        } else {
+          var pa = document.createElement("audio");
+          pa.className = "media-preview"; pa.src = item.url; pa.controls = true;
+          pa.preload = "metadata";
+          pa.setAttribute("aria-label", "Preview " + item.name);
+          row.appendChild(pa);
         }
         var meta = document.createElement("div");
         meta.className = "meta";
@@ -1977,7 +2031,12 @@
       if (item.kind === "video") stopVideoClip(item);
       URL.revokeObjectURL(item.url);
       mediaItems = mediaItems.filter(function (x) { return x !== item; });
+      if (typeof montage !== "undefined") {
+        montage.entries = montage.entries.filter(function (e) { return e.itemId !== item.id; });
+        if (typeof renderMontage === "function") renderMontage();
+      }
       renderMediaBin();
+      if (typeof scheduleProjectSave === "function") scheduleProjectSave();
     }
 
     (function wireMediaUpload() {
@@ -2029,17 +2088,23 @@
     }
     function v1Entries() { return montage.entries.filter(function (e) { return e.track === "V1"; }); }
     function montageTotal() { return v1Entries().reduce(function (a, e) { return a + entryDur(e); }, 0); }
-    function addToMontage(item) {
+    function addToMontage(item, silent, opts) {
+      opts = opts || {};
       var dur = item.kind === "image" ? 5 : (item.duration && item.duration > 0 ? item.duration : 10);
+      /* Audio mixes on A1 under visuals; audio-only timelines sequence on
+         V1 so Play montage plays every file in order. */
+      var track = opts.track || ((item.kind === "audio" && v1Entries().length) ? "A1" : "V1");
       montage.entries.push({
-        uid: ++montage.seq, itemId: item.id, track: item.kind === "audio" ? "A1" : "V1",
-        startAt: 0, in: 0, out: Math.min(dur, item.kind === "image" ? 5 : dur),
+        uid: ++montage.seq, itemId: item.id, track: track,
+        startAt: opts.startAt || 0, in: 0, out: Math.min(dur, item.kind === "image" ? 5 : dur),
+        outAuto: item.kind !== "image" && !(item.duration > 0),
         mode: "full", transition: "dissolve", transDur: 0.5, volume: 1, muted: false,
         title: "", lut: "none", bright: 100, contrast: 100, sat: 100,
         zoomFrom: 1, zoomTo: 1, panFrom: 0, panTo: 0, speed: 1, speedEnd: 1, smooth: false
       });
       renderMontage();
-      showNotice("<strong>Added to timeline:</strong> " + escHtml(item.name));
+      if (!silent) showNotice("<strong>Added to timeline:</strong> " + escHtml(item.name));
+      if (typeof scheduleProjectSave === "function") scheduleProjectSave();
     }
     function numInput(val, step, title, fn) {
       var i = document.createElement("input"); i.type = "number"; i.value = val; i.step = step; i.title = title; i.setAttribute("aria-label", title);
@@ -2056,7 +2121,7 @@
     function renderMontage() {
       var list = document.getElementById("montageList"); if (!list) return;
       list.innerHTML = "";
-      if (!montage.entries.length) { list.innerHTML = '<p class="empty">Timeline empty. Upload media above, then “+ Timeline” on a clip.</p>'; }
+      if (!montage.entries.length) { list.innerHTML = '<p class="empty">Timeline empty. Upload files above — they open in the mixer and land here automatically.</p>'; }
       montage.entries.forEach(function (e, idx) {
         var it = entryItem(e); if (!it) return;
         var row = document.createElement("div"); row.className = "montage-row" + (montage.playing && v1Entries()[montage.idx] === e ? " active" : "");
@@ -2140,7 +2205,7 @@
     }
     function playMontageAt(idx, offset) {
       var v1 = v1Entries();
-      if (!v1.length) { showNotice("<strong>Timeline empty.</strong> Add clips with “+ Timeline” first."); return; }
+      if (!v1.length) { showNotice("<strong>Timeline empty.</strong> Upload files first — they land on the timeline automatically."); return; }
       if (idx >= v1.length) { endMontage(); return; }
       if (montage.idx >= 0 && v1[montage.idx] && v1[montage.idx] !== v1[idx]) { montage.prevEntry = v1[montage.idx]; montage.transStart = performance.now(); stopEntryMedia(montage.prevEntry); }
       montage.idx = idx; montage.clipOffset = offset || 0;
@@ -6176,13 +6241,14 @@
       });
       pendingTimeline = still; renderMontage(); updateProjectDetail();
     }
-    function fetchMediaRef(ref) {
+    function fetchMediaRef(ref, opts) {
+      opts = opts || { openInMixer: false }; /* project relink restores saved timeline; explicit cloud-open passes openInMixer:true */
       var url = ref.cloudUrl || ref.sourceUrl; if (!url) return Promise.resolve(false);
       if (mediaItems.some(function(m){return m.name===ref.name;})) return Promise.resolve(true);
       return fetch(url).then(function(r){ if(!r.ok) throw new Error("HTTP "+r.status); return r.blob(); }).then(function(blob){
         var type = ref.type || blob.type || (ref.kind==="image"?"image/png":ref.kind==="audio"?"audio/mpeg":"video/mp4");
         var file = new File([blob], ref.name, {type:type});
-        addMediaFiles([file], ref.cloudUrl ? "IEC Suite cloud" : "direct link", {sourceUrl:ref.sourceUrl||"",cloudPath:ref.cloudPath||"",cloudUrl:ref.cloudUrl||""});
+        addMediaFiles([file], ref.cloudUrl ? "IEC Suite cloud" : "direct link", {sourceUrl:ref.sourceUrl||"",cloudPath:ref.cloudPath||"",cloudUrl:ref.cloudUrl||""}, opts);
         setTimeout(relinkTimeline, 300); return true;
       }).catch(function(){ return false; });
     }
@@ -6303,6 +6369,8 @@
       updateProjectDetail();
     }
     function importDirectLink(raw) {
+      var urls=(raw||"").split(/[\s,]+/).filter(Boolean);
+      if(urls.length>1){ urls.forEach(function(u){ importDirectLink(u); }); return; }
       var url=(raw||"").trim(); if(!url)return;
       try {
         var u=new URL(url);
@@ -6340,8 +6408,13 @@
       if($("directLinkBtn")) $("directLinkBtn").addEventListener("click",function(){ importDirectLink($("directLinkInput").value); });
       if($("cloudMediaRefreshBtn")) $("cloudMediaRefreshBtn").addEventListener("click",refreshCloudMedia);
       if($("cloudMediaOpenBtn")) $("cloudMediaOpenBtn").addEventListener("click",function(){
-        var m=$("cloudMediaSelect").value===""?null:cloudMedia[+$("cloudMediaSelect").value]; if(!m){refreshCloudMedia();return;}
-        fetchMediaRef({name:m.name,kind:m.kind||"video",type:m.contentType||"",cloudPath:m.pathname,cloudUrl:m.url}).then(function(ok){ $("uploadState").textContent=ok?"Opened "+m.name:"Cloud open failed for "+m.name; scheduleProjectSave(); });
+        var sel=$("cloudMediaSelect");
+        var chosen=Array.prototype.map.call(sel.selectedOptions||[],function(o){return cloudMedia[+o.value];}).filter(Boolean);
+        if(!chosen.length && sel.value!=="") chosen=[cloudMedia[+sel.value]].filter(Boolean);
+        if(!chosen.length){refreshCloudMedia();return;}
+        $("uploadState").textContent="Opening "+chosen.length+" cloud file(s) in the mixer…";
+        Promise.all(chosen.map(function(m){ return fetchMediaRef({name:m.name,kind:m.kind||"video",type:m.contentType||"",cloudPath:m.pathname,cloudUrl:m.url},{openInMixer:true}); }))
+          .then(function(oks){ $("uploadState").textContent="Opened "+oks.filter(Boolean).length+" of "+chosen.length+" cloud file(s) in the mixer"; scheduleProjectSave(); });
       });
       if($("cloudMediaUploadBtn")) $("cloudMediaUploadBtn").addEventListener("click",async function(){
         var items=mediaItems.filter(function(m){return m.file&&!m.cloudUrl;});
