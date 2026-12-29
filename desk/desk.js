@@ -58,7 +58,7 @@ const NAV_GROUPS = [
   ]},
   { sec: 'Studio', items: [
     { id: 'meeting', href: '/desk/meeting-room.html', icon: '🎥', label: 'IEC Suite Video Conference', page: 'meeting', desc: 'Start a video conference and send guests an invitation link — plus the 8 AM standup boardroom.' },
-    { id: 'podcast-mixer', href: '/desk/podcast-mixer.html', icon: '🎙️', label: 'Podcast Mixer', page: 'podcast-mixer', desc: 'Audio-visual podcast board — two mic channels with volume, noise gate and EQ, camera switching, and recording with separate tracks.' },
+    { id: 'podcast-mixer', href: '/iec-studio-4m8x2q', icon: '🎙️', label: 'Podcast Mixer', page: 'podcast-mixer', desc: 'Audio-visual podcast board — two mic channels with volume, noise gate and EQ, camera switching, and recording with separate tracks.' },
     { id: 'virtual', href: '/desk/virtual-office.html', icon: '🏙️', label: 'Virtual Office', page: 'virtual', desc: 'The 3D virtual office floor.' },
     { id: 'games', href: '/desk/games.html', icon: '🏓', label: 'Games', page: 'games', desc: 'Motion Arena — Ping Pong for the TV, phone controllers, and the USB/Android downloads.' },
     { id: 'yt-archive', href: '/desk/yt-archive.html', icon: '📺', label: 'YT Archive', page: 'yt-archive', desc: 'The YouTube archive — library and download jobs.' },

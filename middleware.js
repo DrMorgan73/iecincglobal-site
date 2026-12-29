@@ -8,7 +8,8 @@
 //
 // Env required: DESK_SESSION_SECRET (HMAC key for the session cookie).
 
-export const config = { matcher: ['/', '/index.html', '/es', '/es/', '/desk/:path*'] };
+const HIDDEN_MIXER_PATH = '/iec-studio-4m8x2q';
+export const config = { matcher: ['/', '/index.html', '/es', '/es/', '/desk/:path*', HIDDEN_MIXER_PATH, HIDDEN_MIXER_PATH + '/'] };
 
 const enc = new TextEncoder();
 
@@ -56,7 +57,7 @@ async function validSession(value) {
   return timingSafeEqual(sig, expected);
 }
 
-async function servePage(request, path) {
+async function servePage(request, path, extraHeaders) {
   const res = await fetch(new URL(path, request.url));
   // The sub-fetch transparently decodes the body, but the original
   // content-encoding/content-length headers survive on the Response.
@@ -65,6 +66,7 @@ async function servePage(request, path) {
   const headers = new Headers(res.headers);
   headers.delete('content-encoding');
   headers.delete('content-length');
+  if (extraHeaders) for (const [k, v] of Object.entries(extraHeaders)) headers.set(k, v);
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
@@ -96,7 +98,13 @@ export default async function middleware(request) {
   // must stay public too; the reset itself is gated by the token.
   if (pathname === '/desk/reset.html') return undefined;
   const session = getCookie(request.headers.get('cookie'), 'desk_session');
-  if (session && (await validSession(session))) return undefined;
+  const authed = session && (await validSession(session));
+  if (pathname === HIDDEN_MIXER_PATH || pathname === HIDDEN_MIXER_PATH + '/') {
+    if (!authed) return Response.redirect(new URL('/desk/login.html?next=' + encodeURIComponent(HIDDEN_MIXER_PATH), request.url));
+    return servePage(request, '/desk/podcast-mixer.html', { 'x-robots-tag': 'noindex, nofollow, noarchive', 'cache-control': 'private, no-store' });
+  }
+  if (pathname === '/desk/podcast-mixer.html') return new Response('Not found', { status: 404, headers: { 'x-robots-tag': 'noindex, nofollow, noarchive' } });
+  if (authed) return undefined;
   // Public visitors get the public home page at the root.
   // The Suite sign-in stays one click away via "Team sign-in".
   if (pathname === '/' || pathname === '/index.html') {
