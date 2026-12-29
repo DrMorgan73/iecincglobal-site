@@ -328,6 +328,72 @@
     .track-extras .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
     .track-extras .btn.on { border-color: var(--accent, #e8b13c); color: var(--accent, #e8b13c); }
     .wave-canvas { width: 100%; height: 36px; border-radius: 6px; background: #10161f; border: 1px solid var(--line, #2a3444); }
+    .tl-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+    /* ---------- Mobile / tablet (2026-12-29) ---------- */
+    @media (max-width: 820px) {
+      html, body { overflow-x: clip; }
+      img, video, canvas { max-width: 100%; }
+      main { padding: 10px; gap: 12px; }
+      .panel { padding: 12px; }
+      /* Program first on phone/tablet; theme + rest stack below it. */
+      main > .notice { order: -3; }
+      main > section[aria-label="Video switcher"] { order: -2; }
+      /* Compact sticky transport: brand + timer + Record on top row,
+         monitor / pause / Record-to on the second. */
+      .transport { padding-top: env(safe-area-inset-top); }
+      .transport-inner { padding: 8px 10px; gap: 6px 8px; }
+      .transport .spacer { display: none; }
+      .brand { order: 1; flex: none; }
+      .brand h1 { font-size: 20px; }
+      .rec-cluster { display: contents; }
+      .rec-dot { order: 2; }
+      .rec-time { order: 2; font-size: 18px; min-width: 96px; }
+      .rec-state { order: 2; }
+      #recBtn { order: 3; margin-left: auto; min-height: 48px; padding: 10px 20px; font-size: 16px; }
+      #pauseBtn { order: 4; min-height: 48px; }
+      .switch-row { order: 5; }
+      .rec-target-label { order: 6; flex: 1 1 190px; min-width: 0; font-size: 13px; }
+      .rec-target-label select { flex: 1; min-width: 0; width: 100%; }
+      /* Large tap targets; 16px fields stop iOS focus zoom. */
+      .btn, .btn.small { min-height: 44px; padding: 10px 14px; font-size: 14px; }
+      select, input[type="text"], input[type="number"] { min-height: 44px; font-size: 16px; }
+      .switch { min-height: 44px; }
+      .switch input { width: 22px; height: 22px; }
+      input[type="range"] { height: 44px; }
+      input[type="range"]::-webkit-slider-thumb { width: 22px; height: 28px; margin-top: -12px; }
+      input[type="range"]::-moz-range-thumb { width: 20px; height: 26px; }
+      input[type="color"] { width: 56px; height: 44px; padding: 2px; }
+      .pad { min-height: 72px; }
+      /* Panels stack; shots/layout/theme wrap into thumb-sized rows. */
+      .console { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+      .layout-row .btn { flex: 1 1 30%; white-space: normal; }
+      .shot-row .btn { flex: 1 1 28%; white-space: normal; }
+      .montage-controls > .btn { flex: 1 1 auto; }
+      .montage-controls label { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .montage-controls label input[type="range"] { flex: 1; min-width: 110px; }
+      section[aria-label="Theme"] .btn { flex: 1 1 22%; justify-content: center; }
+      section[aria-label="Theme"] label { flex: 1 1 42%; }
+      /* Timeline scrolls sideways instead of squeezing or overflowing. */
+      #montageList { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .montage-row { min-width: 560px; }
+      .tl-canvas { min-width: 560px; }
+      .take audio { min-width: 0; width: 100%; }
+      .take .meta, .media-row .meta { min-width: 0; }
+      .media-row .meta b { max-width: 100%; }
+      .dl-parts, .dl-note { max-width: 100%; }
+      .ctl { grid-template-columns: 48px 1fr 40px; }
+      footer { padding-bottom: calc(26px + env(safe-area-inset-bottom)); }
+    }
+    @media (max-width: 560px) {
+      .brand .sub { display: none; }
+      .rec-state { display: none; }
+      .console { grid-template-columns: 1fr; }
+      .cam-card { grid-template-columns: 96px 1fr; }
+      .fader-rail { height: 140px; }
+      .fader-rail input[type="range"] { width: 128px; }
+      .wslot-code { font-size: 20px; }
+    }
   </style>
   </head>
   <body>
@@ -443,7 +509,7 @@
       <section class="panel" aria-label="Session timeline">
         <h2>Session Timeline</h2>
         <p class="hint">Live per-track levels for the last 60 seconds. Markers — pads, titles, layout and camera changes, media plays, and your own “mark …” notes — are saved into each take so the montage step knows exactly where things happened.</p>
-        <canvas id="timelineCanvas" class="tl-canvas" width="1160" height="168"></canvas>
+        <div class="tl-scroll"><canvas id="timelineCanvas" class="tl-canvas" width="1160" height="168"></canvas></div>
         <ul id="markerList" class="marker-list"></ul>
       </section>
 
