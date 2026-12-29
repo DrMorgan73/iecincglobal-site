@@ -63,6 +63,7 @@
 
 import crypto from "node:crypto";
 import { put, list } from "@vercel/blob";
+import { handleUpload } from "@vercel/blob/client";
 
 const JOBS_PATHNAME = "yt-archive/jobs.json";
 const QUALITIES = ["best", "1080", "720", "480"];
@@ -532,6 +533,29 @@ async function actionCancel(req, res, body) {
 /* Handler                                                             */
 /* ------------------------------------------------------------------ */
 
+
+/* Podcast Mixer cloud save — folded into this existing function:
+   Hobby plan caps a deployment at 12 Serverless Functions, so the
+   mixer upload token cannot be its own api/ file. Reached via the
+   /api/podcast-upload rewrite in vercel.json. Session-gated. */
+async function actionPodcastUpload(req, res, body) {
+  try {
+    const json = await handleUpload({
+      body,
+      request: req,
+      onBeforeGenerateToken: async (pathname) => {
+        if (!(await hasSession(req))) throw new Error("auth");
+        if (!pathname.startsWith("podcast-takes/")) throw new Error("bad_path");
+        return { allowedContentTypes: ["video/mp4","video/webm","audio/webm","audio/mp4","audio/ogg","application/octet-stream"], addRandomSuffix: false };
+      },
+      onUploadCompleted: async () => {}
+    });
+    return reply(res, 200, json);
+  } catch (e) {
+    return reply(res, 400, { error: String((e && e.message) || e) });
+  }
+}
+
 export default async function handler(req, res) {
   const q = queryOf(req);
   const body = req.method === "POST" ? await readBody(req) : {};
@@ -545,6 +569,7 @@ export default async function handler(req, res) {
   if (action === "complete") return actionComplete(req, res, body);
   if (action === "fail") return actionFail(req, res, body);
   if (action === "cancel") return actionCancel(req, res, body);
+  if (action === "podcast-upload") return actionPodcastUpload(req, res, body);
   return reply(res, 400, { ok: false, error: "unknown_action" });
 }
 
