@@ -62,7 +62,7 @@
    ===================================================================== */
 
 import crypto from "node:crypto";
-import { put, list } from "@vercel/blob";
+import { put, list, del } from "@vercel/blob";
 import { handleUpload } from "@vercel/blob/client";
 
 const JOBS_PATHNAME = "yt-archive/jobs.json";
@@ -545,8 +545,8 @@ async function actionPodcastUpload(req, res, body) {
       request: req,
       onBeforeGenerateToken: async (pathname) => {
         if (!(await hasSession(req))) throw new Error("auth");
-        if (!pathname.startsWith("podcast-takes/")) throw new Error("bad_path");
-        return { allowedContentTypes: ["video/mp4","video/webm","audio/webm","audio/mp4","audio/ogg","application/octet-stream"], addRandomSuffix: false };
+        if (!pathname.startsWith("podcast-takes/") && !pathname.startsWith("podcast-media/")) throw new Error("bad_path");
+        return { allowedContentTypes: ["video/mp4","video/webm","video/quicktime","audio/webm","audio/mp4","audio/ogg","audio/mpeg","audio/wav","audio/x-wav","image/png","image/jpeg","image/webp","image/gif","application/octet-stream"], addRandomSuffix: false };
       },
       onUploadCompleted: async () => {}
     });
@@ -556,12 +556,78 @@ async function actionPodcastUpload(req, res, body) {
   }
 }
 
+
+/* Podcast Mixer projects + cloud media — same existing function,
+   session-gated, no stream keys or secrets stored. */
+const PROJECT_PREFIX = "podcast-projects/";
+const MEDIA_PREFIX = "podcast-media/";
+function stripProjectSecrets(v) {
+  if (Array.isArray(v)) return v.map(stripProjectSecrets);
+  if (v && typeof v === "object") {
+    const out = {};
+    for (const [k, val] of Object.entries(v)) {
+      if (/^(key|streamKey|password|token|secret)$/i.test(k)) continue;
+      out[k] = stripProjectSecrets(val);
+    }
+    return out;
+  }
+  return v;
+}
+function validProjectId(id) { return /^[A-Za-z0-9_-]{4,80}$/.test(String(id || "")); }
+async function actionPodcastProjects(req, res) {
+  if (!(await hasSession(req))) return reply(res, 401, { ok:false, error:"auth" });
+  if (!storeConfigured()) return reply(res, 503, { ok:false, error:"not_configured" });
+  try {
+    const { blobs } = await list({ prefix: PROJECT_PREFIX });
+    const projects = [];
+    for (const b of blobs.filter(x => x.pathname.endsWith(".json")).slice(0, 100)) {
+      try { const r = await fetch(b.url); if (r.ok) { const p = await r.json(); if (p && validProjectId(p.id) && p.data) projects.push(stripProjectSecrets(p)); } } catch {}
+    }
+    projects.sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")));
+    return reply(res, 200, { ok:true, projects });
+  } catch { return reply(res, 502, { ok:false, error:"store_failed" }); }
+}
+async function actionPodcastProjectSave(req, res, body) {
+  if (!(await hasSession(req))) return reply(res, 401, { ok:false, error:"auth" });
+  if (!storeConfigured()) return reply(res, 503, { ok:false, error:"not_configured" });
+  const project = stripProjectSecrets(body && body.project);
+  if (!project || !validProjectId(project.id) || !project.data || typeof project.name !== "string") return reply(res, 400, { ok:false, error:"bad_project" });
+  const text = JSON.stringify(project);
+  if (text.length > 1000000) return reply(res, 413, { ok:false, error:"project_too_large" });
+  try {
+    await put(PROJECT_PREFIX + project.id + ".json", text, { access:"public", addRandomSuffix:false, allowOverwrite:true, contentType:"application/json" });
+    return reply(res, 200, { ok:true, id:project.id });
+  } catch { return reply(res, 502, { ok:false, error:"store_failed" }); }
+}
+async function actionPodcastProjectDelete(req, res, body) {
+  if (!(await hasSession(req))) return reply(res, 401, { ok:false, error:"auth" });
+  if (!validProjectId(body && body.id)) return reply(res, 400, { ok:false, error:"bad_project" });
+  try { await del(PROJECT_PREFIX + body.id + ".json"); return reply(res, 200, { ok:true }); }
+  catch { return reply(res, 502, { ok:false, error:"store_failed" }); }
+}
+async function actionPodcastMediaList(req, res) {
+  if (!(await hasSession(req))) return reply(res, 401, { ok:false, error:"auth" });
+  if (!storeConfigured()) return reply(res, 503, { ok:false, error:"not_configured" });
+  try {
+    const { blobs } = await list({ prefix: MEDIA_PREFIX });
+    const media = blobs.slice(0, 200).map(b => {
+      const name = decodeURIComponent(b.pathname.split("/").pop() || b.pathname);
+      const ext = name.split(".").pop().toLowerCase();
+      const kind = ["mp3","wav","m4a","aac","ogg"].includes(ext) ? "audio" : ["png","jpg","jpeg","webp","gif"].includes(ext) ? "image" : "video";
+      return { name, pathname:b.pathname, url:b.url, size:b.size, uploadedAt:b.uploadedAt, kind };
+    }).sort((a,b)=>String(b.uploadedAt||"").localeCompare(String(a.uploadedAt||"")));
+    return reply(res, 200, { ok:true, media });
+  } catch { return reply(res, 502, { ok:false, error:"store_failed" }); }
+}
+
 export default async function handler(req, res) {
   const q = queryOf(req);
   const body = req.method === "POST" ? await readBody(req) : {};
   const action = String(q.action || body.action || "");
 
   if (action === "jobs") return actionJobs(req, res);
+  if (action === "podcast-projects") return actionPodcastProjects(req, res);
+  if (action === "podcast-media-list") return actionPodcastMediaList(req, res);
   if (req.method !== "POST") return reply(res, 405, { ok: false, error: "method_not_allowed" });
   if (action === "queue") return actionQueue(req, res, body);
   if (action === "claim") return actionClaim(req, res, body);
@@ -570,6 +636,8 @@ export default async function handler(req, res) {
   if (action === "fail") return actionFail(req, res, body);
   if (action === "cancel") return actionCancel(req, res, body);
   if (action === "podcast-upload") return actionPodcastUpload(req, res, body);
+  if (action === "podcast-project-save") return actionPodcastProjectSave(req, res, body);
+  if (action === "podcast-project-delete") return actionPodcastProjectDelete(req, res, body);
   return reply(res, 400, { ok: false, error: "unknown_action" });
 }
 

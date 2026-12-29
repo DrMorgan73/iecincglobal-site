@@ -395,6 +395,35 @@
       .fader-rail input[type="range"] { width: 128px; }
       .wslot-code { font-size: 20px; }
     }
+
+    /* ---------- Simple one-pager: Live / Recorded + droplists + projects ---------- */
+    main{max-width:1120px}
+    .modebar{max-width:1120px;margin:12px auto 0;padding:0 16px;display:flex;flex-direction:column;gap:10px}
+    .mode-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .mode-btn{min-height:64px;border-radius:14px;border:2px solid var(--line-strong);background:var(--panel);color:var(--ink);font:700 24px "Barlow Condensed",sans-serif;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+    .mode-btn small{display:block;font:600 12px "Barlow",sans-serif;letter-spacing:0;text-transform:none;color:var(--ink-soft);margin-top:2px}
+    .mode-btn.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+    .mode-btn.on small{color:var(--accent-ink)}
+    .project-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line-strong);border-radius:12px;padding:10px}
+    .project-bar label{font-weight:700}
+    .project-bar select{flex:1;min-width:180px;width:auto;min-height:44px;font-size:16px}
+    .project-state{color:var(--ink-soft);font-size:13px}
+    .program-hero{padding:10px}
+    .program-hero .program-wrap{max-width:980px;margin:0 auto}
+    .accordion{display:flex;flex-direction:column;gap:10px}
+    details.fn-group{background:var(--panel);border:1px solid var(--line-strong);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
+    details.fn-group>summary{list-style:none;cursor:pointer;min-height:58px;display:flex;align-items:center;gap:10px;padding:12px 16px;font:700 22px "Barlow Condensed",sans-serif;letter-spacing:.05em;text-transform:uppercase}
+    details.fn-group>summary::-webkit-details-marker{display:none}
+    details.fn-group>summary::after{content:"▾";margin-left:auto;font-size:24px;color:var(--accent)}
+    details.fn-group[open]>summary::after{content:"▴"}
+    details.fn-group[open]>summary{border-bottom:1px solid var(--line);background:var(--panel-2)}
+    .fn-body{display:flex;flex-direction:column;gap:12px;padding:12px}
+    .fn-body>.panel,.fn-body>.console,.fn-body>.lower{box-shadow:none}
+    .fn-body>.lower{grid-template-columns:1fr}
+    .project-grid{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .project-grid input[type=text]{flex:1;min-width:200px;width:auto;min-height:44px;font-size:16px}
+    .project-grid select{flex:1;min-width:200px;width:auto;min-height:44px;font-size:16px}
+    @media(max-width:820px){.modebar{padding:0 10px}.mode-btn{min-height:60px;font-size:21px}.project-bar .btn{flex:1}details.fn-group>summary{min-height:56px;font-size:20px}.fn-body{padding:8px}main>.notice{order:0}main>section[aria-label="Video switcher"]{order:0}}
   </style>
   </head>
   <body>
@@ -425,6 +454,19 @@
       </div>
     </div>
 
+
+    <div class="modebar" aria-label="Mixer mode and project">
+      <div class="mode-row" role="group" aria-label="Choose Live or Recorded">
+        <button class="mode-btn on" id="modeLiveBtn" type="button" data-mixer-mode="live">● Live<small>Cameras · guests · shots · record</small></button>
+        <button class="mode-btn" id="modeRecordedBtn" type="button" data-mixer-mode="recorded">▶ Recorded<small>Upload · montage · edit · export</small></button>
+      </div>
+      <div class="project-bar">
+        <label for="projectSelect">Project</label>
+        <select id="projectSelect" aria-label="Open project"></select>
+        <button class="btn primary" id="projectNewBtn" type="button">+ New project</button>
+        <span class="project-state" id="projectState">Autosave on</span>
+      </div>
+    </div>
     <main>
       <section class="panel" aria-label="Theme">
         <div class="montage-controls" style="margin:0">
@@ -548,9 +590,32 @@
 
       <section class="panel" aria-label="Media bin">
         <h2>Media Bin</h2>
-        <p class="hint">Upload audio clips, pictures, and video clips to use live. Files stay in this browser tab — nothing is sent to a server. Audio clips play into the program mix like the soundboard pads. A picture or video clip takes over the program video — and is recorded — until you hide or stop it.</p>
+        <p class="hint">Upload audio clips, pictures, and video clips to use live. Files stay in this browser tab unless you choose Save media to IEC Suite cloud. Audio clips play into the program mix like the soundboard pads. A picture or video clip takes over the program video — and is recorded — until you hide or stop it.</p>
         <div class="btn-row" style="margin-bottom:12px; max-width:520px;">
           <button class="btn primary small" id="mediaUploadBtn" type="button">Upload media</button>
+        </div>
+        <div class="panel" aria-label="Upload anywhere" style="box-shadow:none;margin-bottom:12px">
+          <h2>Upload Anywhere</h2>
+          <p class="hint">Drag and drop files anywhere on this page, paste files, or use the system picker. On iPhone/iPad/Mac, the picker can open iCloud Drive, Google Drive, Dropbox and OneDrive when those apps are installed. No cloud password is asked here.</p>
+          <div class="project-grid">
+            <button class="btn primary" id="uploadPickerBtn" type="button">Upload from computer / phone / cloud drive</button>
+            <a class="btn" href="https://drive.google.com/drive/my-drive" target="_blank" rel="noopener">Google Drive</a>
+            <a class="btn" href="https://www.dropbox.com/home" target="_blank" rel="noopener">Dropbox</a>
+            <a class="btn" href="https://onedrive.live.com/" target="_blank" rel="noopener">OneDrive</a>
+            <a class="btn" href="https://www.icloud.com/iclouddrive/" target="_blank" rel="noopener">iCloud Drive</a>
+          </div>
+          <p class="hint" style="margin-top:8px">Open a drive, download or share the file to this device, then drop it here or use Upload. Direct file links import below when the source allows browser access.</p>
+          <div class="project-grid">
+            <input type="text" id="directLinkInput" aria-label="Direct media link">
+            <button class="btn" id="directLinkBtn" type="button">Import link</button>
+          </div>
+          <div class="project-grid" style="margin-top:8px">
+            <button class="btn primary" id="cloudMediaUploadBtn" type="button">Save media to IEC Suite cloud</button>
+            <button class="btn" id="cloudMediaRefreshBtn" type="button">List IEC Suite cloud</button>
+            <select id="cloudMediaSelect" aria-label="IEC Suite cloud media"><option value="">IEC Suite cloud media</option></select>
+            <button class="btn" id="cloudMediaOpenBtn" type="button">Open cloud file</button>
+            <span class="project-state" id="uploadState"></span>
+          </div>
         </div>
         <input type="file" id="mediaFileInput" accept="audio/*,video/*,image/*" multiple>
         <div id="mediaBin"><p class="empty">No media yet. Upload a clip or picture to use it live.</p></div>
@@ -787,7 +852,7 @@
         </div>
         <div class="panel">
           <h2>Takes</h2>
-          <p class="hint">Every take is recorded <b>straight to this computer's disk</b> while you record — it survives closing or reloading this tab, and an interrupted take is recovered here automatically. Each take lands as a set: the program video (when a camera is on), the master mix, and one separate track per live mic — each with its own download. Takes stay on this computer until you delete them; nothing is uploaded anywhere.</p>
+          <p class="hint">Every take is recorded <b>straight to this computer's disk</b> while you record — it survives closing or reloading this tab, and an interrupted take is recovered here automatically. Each take lands as a set: the program video (when a camera is on), the master mix, and one separate track per live mic — each with its own download. Takes stay on this computer until you delete them, unless you choose IEC Suite cloud as the record destination.</p>
           <p class="disk-status" id="diskStatus" style="margin:0 0 10px;">Checking disk recording…</p>
           <div id="takes"><p class="empty">No takes yet. Set your levels, hit Record, and your first take will appear here.</p></div>
           <h2 style="margin-top:18px;">Level guide</h2>
@@ -798,9 +863,33 @@
           </div>
         </div>
       </section>
+
+      <section class="panel" aria-label="Projects">
+        <h2>Projects — Save by Project</h2>
+        <p class="hint">Each project autosaves in this browser: Live and Recorded mode, settings, rundown, timeline, captions, theme, shots and destinations without stream keys. Uploaded media files stay on your computer — reopen a project and re-upload the same file names to relink its timeline.</p>
+        <div class="project-grid">
+          <input type="text" id="projectName" aria-label="Project name" maxlength="90">
+          <button class="btn" id="projectRenameBtn" type="button">Rename</button>
+          <button class="btn" id="projectDuplicateBtn" type="button">Duplicate</button>
+          <button class="btn" id="projectDeleteBtn" type="button">Delete</button>
+        </div>
+        <div class="project-grid" style="margin-top:8px">
+          <button class="btn primary" id="projectCloudSaveBtn" type="button">Save project to IEC Suite</button>
+          <button class="btn" id="projectCloudRefreshBtn" type="button">Open from IEC Suite</button>
+          <select id="projectCloudSelect" aria-label="IEC Suite projects"><option value="">IEC Suite projects</option></select>
+          <button class="btn" id="projectCloudOpenBtn" type="button">Open selected</button>
+          <button class="btn" id="projectCloudDeleteBtn" type="button">Delete from Suite</button>
+        </div>
+        <div class="project-grid" style="margin-top:8px">
+          <button class="btn" id="projectExportBtn" type="button">Export project JSON</button>
+          <label class="btn" for="projectImportFile">Import project JSON</label>
+          <input type="file" id="projectImportFile" accept="application/json,.json">
+          <span class="project-state" id="projectDetailState"></span>
+        </div>
+      </section>
     </main>
 
-    <footer>Podcast Mixer · IEC Suite — runs entirely in this browser tab; camera and microphone feeds never leave your device. Recordings are written to this computer's disk while you record (in Safari, to this browser's storage for this site) — never to memory alone, never uploaded. Takes stay on this computer until you delete them; Download copies a take to a file you choose.</footer>
+    <footer>Podcast Mixer · IEC Suite — runs entirely in this browser tab; camera and microphone feeds never leave your device. Recordings are written to this computer's disk while you record (in Safari, to this browser's storage for this site) — never to memory alone. Upload happens only when you choose IEC Suite cloud. Takes stay on this computer until you delete them; Download copies a take to a file you choose.</footer>
 
     <script>
     "use strict";
@@ -1717,13 +1806,14 @@
       return kind === "audio" ? "Audio clip" : (kind === "image" ? "Picture" : "Video clip");
     }
 
-    function addMediaFiles(fileList) {
+    function addMediaFiles(fileList, source, ref) {
       var rejected = [];
       Array.prototype.forEach.call(fileList, function (file) {
         var kind = mediaKindOf(file);
         if (!kind) { rejected.push(file.name); return; }
         var item = {
-          id: ++mediaSeq, name: file.name, kind: kind,
+          id: ++mediaSeq, name: file.name, kind: kind, file: file, size: file.size, type: file.type,
+          source: source || "computer", sourceUrl: (ref && ref.sourceUrl) || "", cloudPath: (ref && ref.cloudPath) || "", cloudUrl: (ref && ref.cloudUrl) || "",
           url: URL.createObjectURL(file), duration: null,
           buffer: null, src: null, img: null, videoEl: null, srcNode: null,
           playing: false, decodeFailed: false
@@ -1791,6 +1881,7 @@
         else if (item.duration != null && item.duration >= 0) detail += " · " + fmtTime(item.duration);
         else if (item.duration === -1) detail += " · duration unknown";
         else if (item.kind !== "image") detail += " · loading…";
+        if (item.source) detail += " · " + item.source;
         s.textContent = detail;
         meta.appendChild(b); meta.appendChild(s);
         row.appendChild(meta);
@@ -5905,7 +5996,370 @@
         downloadBlob(new Blob([edl], { type: "text/plain" }), "transcript-cut.edl");
         $("transcriptState").textContent = n + " kept segment(s) in cut list.";
       });
+
+      window.__mixerProjectStudio = {
+        get: function () { return { destinations: destinations.map(function(d){return {platform:d.platform,url:d.url};}), comments: comments, commentIdx: commentIdx, scenes: scenes, transcript: transcript }; },
+        set: function (v) { if (!v) return; destinations = (v.destinations||[]).map(function(d){return {platform:d.platform,url:d.url};}); comments = v.comments||[]; commentIdx = (typeof v.commentIdx==="number"?v.commentIdx:-1); scenes = v.scenes||[]; transcript = v.transcript||[]; renderDestinations(); saveDestinations(); renderComments(); saveScenes(); renderTranscript(); }
+      };
     })();
+
+
+    /* ---------------- Simple one-pager + projects + upload anywhere ---------------- */
+    var mixerMode = "live";
+    var projectStore = { activeId: "", projects: [] };
+    var projectApplying = false, projectSaveTimer = null, projectInitialData = null, pendingTimeline = [], cloudMedia = [];
+    function $(id) { return document.getElementById(id); }
+    function sectionByLabel(label) { return document.querySelector('section[aria-label="' + label + '"]'); }
+    function makeGroup(id, title, modes) {
+      var d = document.createElement("details"); d.className = "fn-group"; d.id = "group-" + id; d.setAttribute("data-modes", modes);
+      var sum = document.createElement("summary"); sum.textContent = title; d.appendChild(sum);
+      var body = document.createElement("div"); body.className = "fn-body"; d.appendChild(body);
+      d.addEventListener("toggle", function () {
+        if (!d.open) return;
+        document.querySelectorAll("details.fn-group").forEach(function (x) { if (x !== d) x.open = false; });
+      });
+      return d;
+    }
+    function moveInto(group, node) { if (node) group.querySelector(".fn-body").appendChild(node); }
+    function organizeOnePager() {
+      var main = document.querySelector("main"); if (!main || $("mixerAccordion")) return;
+      var hero = document.createElement("section"); hero.className = "panel program-hero"; hero.setAttribute("aria-label", "Program");
+      var programWrap = document.querySelector(".program-wrap"); if (programWrap) hero.appendChild(programWrap);
+      main.insertBefore(hero, main.firstChild);
+      var notice = $("notice"); if (notice) main.insertBefore(notice, hero.nextSibling);
+      var acc = document.createElement("div"); acc.className = "accordion"; acc.id = "mixerAccordion"; main.appendChild(acc);
+      var groups = {
+        cameras: makeGroup("cameras", "Cameras", "live"),
+        shots: makeGroup("shots", "Shots", "live"),
+        montage: makeGroup("montage", "Upload & Montage", "recorded"),
+        producer: makeGroup("producer", "Producer", "live recorded"),
+        podcast: makeGroup("podcast", "Podcast", "live recorded"),
+        studio: makeGroup("studio", "Studio", "live recorded"),
+        theme: makeGroup("theme", "Theme", "live recorded"),
+        save: makeGroup("save", "Save & Projects", "live recorded")
+      };
+      Object.keys(groups).forEach(function (k) { acc.appendChild(groups[k]); });
+      var video = sectionByLabel("Video switcher");
+      if (video) {
+        var hint = video.querySelector(".hint"); moveInto(groups.cameras, hint);
+        var rescan = $("rescanBtn"); if (rescan) moveInto(groups.cameras, rescan.closest(".btn-row") || rescan);
+        moveInto(groups.cameras, $("camList"));
+        moveInto(groups.shots, video.querySelector(".layout-row"));
+        moveInto(groups.shots, video.querySelector(".shot-row"));
+        var zoom = $("shotZoom"); if (zoom) moveInto(groups.shots, zoom.closest(".montage-controls"));
+        video.remove();
+      }
+      moveInto(groups.cameras, sectionByLabel("Wireless cameras"));
+      moveInto(groups.montage, sectionByLabel("Media bin"));
+      moveInto(groups.montage, sectionByLabel("Montage editor"));
+      moveInto(groups.producer, sectionByLabel("Producer rundown"));
+      moveInto(groups.producer, sectionByLabel("Titles and motion effects"));
+      var lower = document.querySelector("section.lower");
+      if (lower) {
+        var panels = Array.prototype.slice.call(lower.children);
+        if (panels[0]) moveInto(groups.producer, panels[0]);
+        if (panels[1]) moveInto(groups.save, panels[1]);
+        lower.remove();
+      }
+      moveInto(groups.podcast, $("console"));
+      moveInto(groups.podcast, sectionByLabel("Session timeline"));
+      moveInto(groups.studio, sectionByLabel("Command"));
+      moveInto(groups.studio, sectionByLabel("Studio platforms"));
+      moveInto(groups.theme, sectionByLabel("Theme"));
+      moveInto(groups.save, sectionByLabel("Projects"));
+      moveInto(groups.save, sectionByLabel("Sequence and export"));
+      document.querySelectorAll("[data-mixer-mode]").forEach(function (b) {
+        b.addEventListener("click", function () { setMixerMode(b.getAttribute("data-mixer-mode"), true); });
+      });
+    }
+    function setMixerMode(mode, openFirst) {
+      mixerMode = mode === "recorded" ? "recorded" : "live";
+      document.querySelectorAll("[data-mixer-mode]").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-mixer-mode") === mixerMode); });
+      var order = mixerMode === "live" ? ["cameras","shots","producer","podcast","studio","theme","save"] : ["montage","producer","podcast","studio","theme","save"];
+      var acc = $("mixerAccordion"); if (!acc) return;
+      order.forEach(function (id) { var g = $("group-" + id); if (g) acc.appendChild(g); });
+      document.querySelectorAll("details.fn-group").forEach(function (g) {
+        var visible = (g.getAttribute("data-modes") || "").split(" ").indexOf(mixerMode) >= 0;
+        g.style.display = visible ? "" : "none"; if (!visible) g.open = false;
+      });
+      if (openFirst) {
+        var anyOpen = Array.prototype.some.call(document.querySelectorAll("details.fn-group"), function (g) { return g.open && g.style.display !== "none"; });
+        if (!anyOpen) { var first = $("group-" + order[0]); if (first) first.open = true; }
+      }
+      scheduleProjectSave();
+    }
+    function stripProjectSecrets(v) {
+      if (Array.isArray(v)) return v.map(stripProjectSecrets);
+      if (v && typeof v === "object") {
+        var out = {};
+        Object.keys(v).forEach(function (k) {
+          if (/^(key|streamKey|password|token|secret)$/i.test(k)) return;
+          out[k] = stripProjectSecrets(v[k]);
+        });
+        return out;
+      }
+      return v;
+    }
+    function projectFields() {
+      var fields = {};
+      document.querySelectorAll("input[id],select[id],textarea[id]").forEach(function (el) {
+        var id = el.id;
+        if (!id || /^project/.test(id) || id === "destKey" || id === "cmdInput" || id === "musicBedSel" || id === "montageSeek") return;
+        if (el.type === "password" || el.type === "file") return;
+        fields[id] = (el.type === "checkbox" || el.type === "radio") ? !!el.checked : el.value;
+      });
+      return fields;
+    }
+    function mediaRefs() {
+      var refs = mediaItems.map(function (m) { return { name: m.name, kind: m.kind, size: m.size || (m.file ? m.file.size : null), type: m.type || (m.file ? m.file.type : ""), source: m.source || "computer", sourceUrl: m.sourceUrl || "", cloudPath: m.cloudPath || "", cloudUrl: m.cloudUrl || "", duration: m.duration }; });
+      pendingTimeline.forEach(function (e) {
+        if (e.itemName && !refs.some(function (r) { return r.name === e.itemName && r.kind === e.itemKind; })) refs.push({ name: e.itemName, kind: e.itemKind, source: e.source || "computer", sourceUrl: e.sourceUrl || "", cloudPath: e.cloudPath || "", cloudUrl: e.cloudUrl || "" });
+      });
+      return refs;
+    }
+    function timelineData() {
+      var active = montage.entries.map(function (e) {
+        var it = entryItem(e); var c = Object.assign({}, e); delete c.itemId;
+        c.itemName = it ? it.name : (e.itemName || ""); c.itemKind = it ? it.kind : (e.itemKind || "");
+        c.source = it ? (it.source || "computer") : (e.source || ""); c.sourceUrl = it ? (it.sourceUrl || "") : (e.sourceUrl || "");
+        c.cloudPath = it ? (it.cloudPath || "") : (e.cloudPath || ""); c.cloudUrl = it ? (it.cloudUrl || "") : (e.cloudUrl || "");
+        return c;
+      });
+      var seen = {};
+      return active.concat(pendingTimeline).filter(function (e) { var k = e.uid + "|" + e.itemName + "|" + e.track + "|" + e.startAt; if (seen[k]) return false; seen[k] = 1; return true; });
+    }
+    function captureProjectData() {
+      var publish = {}; try { publish = JSON.parse(localStorage.getItem("mixer-publish") || "{}"); } catch (e) {}
+      var theme = null; try { theme = JSON.parse(localStorage.getItem("mixer-theme") || "null"); } catch (e) {}
+      return stripProjectSecrets({
+        mode: mixerMode, fields: projectFields(),
+        stripNames: Array.prototype.map.call(document.querySelectorAll(".strip-name"), function (x) { return x.value; }),
+        layout: programLayout, shot: shotMode, rundown: rundown, rundownIdx: rundownIdx,
+        captions: caption.lines, captionText: caption.text, markers: markers,
+        timeline: timelineData(), media: mediaRefs(), publish: publish, theme: theme,
+        title: { visible: titleLayer.visible, title: titleLayer.title, subtitle: titleLayer.subtitle, effect: titleLayer.effect, durationMs: titleLayer.durationMs, easing: titleLayer.easing, countTo: titleLayer.countTo },
+        studioState: window.__mixerProjectStudio ? window.__mixerProjectStudio.get() : null,
+        studio: { banner: studio.banner, ticker: studio.ticker, bg: studio.bg, show: studio.show, filter: studio.filter }
+      });
+    }
+    function activeProject() { return projectStore.projects.filter(function (p) { return p.id === projectStore.activeId; })[0] || null; }
+    function persistProjects() { try { localStorage.setItem("iec-mixer-projects-v1", JSON.stringify(projectStore)); } catch (e) { $("projectState").textContent = "Autosave full — export project JSON"; } }
+    function renderProjectSelect() {
+      var sel = $("projectSelect"); if (!sel) return; sel.innerHTML = "";
+      projectStore.projects.slice().sort(function (a,b){return String(b.updatedAt).localeCompare(String(a.updatedAt));}).forEach(function (p) {
+        var o = document.createElement("option"); o.value = p.id; o.textContent = p.name; sel.appendChild(o);
+      });
+      sel.value = projectStore.activeId;
+      var p = activeProject(); if (p && $("projectName")) $("projectName").value = p.name;
+    }
+    function saveActiveProject(force) {
+      if (projectApplying) return;
+      var p = activeProject(); if (!p) return;
+      var data = captureProjectData(); var json = JSON.stringify(data);
+      if (!force && JSON.stringify(p.data) === json) return;
+      p.data = data; p.mode = data.mode; p.updatedAt = new Date().toISOString(); persistProjects(); renderProjectSelect();
+      $("projectState").textContent = "Autosaved " + new Date().toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+      updateProjectDetail();
+    }
+    function scheduleProjectSave() { if (projectApplying || !activeProject()) return; clearTimeout(projectSaveTimer); projectSaveTimer = setTimeout(function(){ saveActiveProject(false); }, 700); }
+    function updateProjectDetail() {
+      var p = activeProject(); if (!p || !$("projectDetailState")) return;
+      var missing = pendingTimeline.length;
+      $("projectDetailState").textContent = p.name + " · " + (p.data && p.data.mode === "recorded" ? "Recorded" : "Live") + (missing ? " · re-upload " + missing + " timeline file(s) to relink" : " · saved in this browser");
+    }
+    function relinkTimeline() {
+      var still = [];
+      pendingTimeline.forEach(function (e) {
+        var item = mediaItems.filter(function (m) { return m.name === e.itemName && (!e.itemKind || m.kind === e.itemKind); })[0];
+        if (item) { var c = Object.assign({}, e); c.itemId = item.id; montage.entries.push(c); if (c.uid > montage.seq) montage.seq = c.uid; }
+        else still.push(e);
+      });
+      pendingTimeline = still; renderMontage(); updateProjectDetail();
+    }
+    function fetchMediaRef(ref) {
+      var url = ref.cloudUrl || ref.sourceUrl; if (!url) return Promise.resolve(false);
+      if (mediaItems.some(function(m){return m.name===ref.name;})) return Promise.resolve(true);
+      return fetch(url).then(function(r){ if(!r.ok) throw new Error("HTTP "+r.status); return r.blob(); }).then(function(blob){
+        var type = ref.type || blob.type || (ref.kind==="image"?"image/png":ref.kind==="audio"?"audio/mpeg":"video/mp4");
+        var file = new File([blob], ref.name, {type:type});
+        addMediaFiles([file], ref.cloudUrl ? "IEC Suite cloud" : "direct link", {sourceUrl:ref.sourceUrl||"",cloudPath:ref.cloudPath||"",cloudUrl:ref.cloudUrl||""});
+        setTimeout(relinkTimeline, 300); return true;
+      }).catch(function(){ return false; });
+    }
+    function applyProjectData(data) {
+      if (!data) return;
+      projectApplying = true;
+      try {
+        setMixerMode(data.mode || "live", true);
+        if (data.layout) { var lb = document.querySelector('[data-layout="'+data.layout+'"]'); if (lb) lb.click(); }
+        if (data.shot) { var sb = document.querySelector('[data-shot="'+data.shot+'"]'); if (sb) sb.click(); }
+        var fields = data.fields || {};
+        Object.keys(fields).forEach(function (id) {
+          var el = $(id); if (!el || el.type === "password" || el.type === "file") return;
+          if (el.type === "checkbox" || el.type === "radio") el.checked = !!fields[id]; else el.value = fields[id];
+          if (id !== "monitorToggle") { el.dispatchEvent(new Event("input", {bubbles:true})); el.dispatchEvent(new Event("change", {bubbles:true})); }
+        });
+        (data.stripNames || []).forEach(function (name, i) { var el = document.querySelectorAll(".strip-name")[i]; if (el) { el.value = name; el.dispatchEvent(new Event("input",{bubbles:true})); } });
+        rundown = Array.isArray(data.rundown) ? data.rundown : []; rundownIdx = typeof data.rundownIdx === "number" ? data.rundownIdx : -1; renderRundown();
+        caption.lines = Array.isArray(data.captions) ? data.captions : []; caption.text = data.captionText || "";
+        markers = Array.isArray(data.markers) ? data.markers : []; renderMarkerList();
+        if (data.publish) try { localStorage.setItem("mixer-publish", JSON.stringify(data.publish)); } catch(e){}
+        if (data.theme) try { localStorage.setItem("mixer-theme", JSON.stringify(data.theme)); } catch(e){}
+        if (data.title) Object.assign(titleLayer, data.title, {startedAt: performance.now()});
+        if (data.studio) { studio.banner=data.studio.banner||""; studio.ticker=data.studio.ticker||""; studio.bg=data.studio.bg||""; studio.show=data.studio.show||studio.show; studio.filter=data.studio.filter||studio.filter; }
+        if (window.__mixerProjectStudio && data.studioState) window.__mixerProjectStudio.set(stripProjectSecrets(data.studioState));
+        montage.entries = []; pendingTimeline = Array.isArray(data.timeline) ? data.timeline.slice() : []; relinkTimeline();
+        (data.media || []).forEach(function(ref){ if (ref.cloudUrl || ref.sourceUrl) fetchMediaRef(ref); });
+        if ($("seqApply")) $("seqApply").click();
+      } finally { projectApplying = false; }
+      updateProjectDetail();
+    }
+    function newProjectId() { return "p" + Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+    function createProject(name, data, mode) {
+      saveActiveProject(true);
+      var p = { id:newProjectId(), name:name || ("Project " + (projectStore.projects.length+1)), mode:mode || mixerMode, createdAt:new Date().toISOString(), updatedAt:new Date().toISOString(), data:stripProjectSecrets(data || projectInitialData || captureProjectData()) };
+      projectStore.projects.push(p); projectStore.activeId = p.id; persistProjects(); renderProjectSelect(); applyProjectData(p.data); saveActiveProject(true);
+      return p;
+    }
+    function openProject(id) {
+      saveActiveProject(true);
+      var p = projectStore.projects.filter(function(x){return x.id===id;})[0]; if (!p) return;
+      projectStore.activeId = p.id; persistProjects(); renderProjectSelect(); applyProjectData(p.data);
+      $("projectState").textContent = "Opened " + p.name;
+    }
+    function blankProjectData() {
+      var d = JSON.parse(JSON.stringify(projectInitialData || captureProjectData()));
+      d.mode = mixerMode; d.rundown=[]; d.rundownIdx=-1; d.captions=[]; d.captionText=""; d.markers=[]; d.timeline=[]; d.media=[];
+      if (d.studioState) { d.studioState.comments=[]; d.studioState.transcript=[]; }
+      return d;
+    }
+    function cloudProjectFetch(path, opts) {
+      return fetch(path, Object.assign({headers:{"Content-Type":"application/json"}}, opts||{})).then(function(r){
+        return r.json().catch(function(){return {};}).then(function(j){ if(!r.ok) throw new Error(j.error || ("HTTP "+r.status)); return j; });
+      });
+    }
+    function refreshCloudProjects() {
+      $("projectDetailState").textContent = "Loading IEC Suite projects…";
+      return cloudProjectFetch("/api/yt-archive?action=podcast-projects").then(function(j){
+        var sel=$("projectCloudSelect"); sel.innerHTML='<option value="">IEC Suite projects</option>';
+        (j.projects||[]).forEach(function(p){ var o=document.createElement("option"); o.value=p.id; o.textContent=p.name; o.setAttribute("data-project", JSON.stringify(p)); sel.appendChild(o); });
+        $("projectDetailState").textContent = (j.projects||[]).length + " project(s) in IEC Suite";
+        return j.projects||[];
+      }).catch(function(e){ $("projectDetailState").textContent = "IEC Suite projects unavailable: " + e.message; return []; });
+    }
+    function initProjects() {
+      projectInitialData = captureProjectData();
+      try { projectStore = JSON.parse(localStorage.getItem("iec-mixer-projects-v1") || "null") || {activeId:"",projects:[]}; } catch(e) { projectStore={activeId:"",projects:[]}; }
+      if (!projectStore.projects.length) {
+        var p={id:newProjectId(),name:"My first project",mode:mixerMode,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),data:projectInitialData};
+        projectStore.projects=[p]; projectStore.activeId=p.id; persistProjects();
+      }
+      if (!activeProject()) projectStore.activeId = projectStore.projects[0].id;
+      renderProjectSelect(); applyProjectData(activeProject().data);
+      $("projectSelect").addEventListener("change", function(){ openProject(this.value); });
+      $("projectNewBtn").addEventListener("click", function(){ createProject("Project " + (projectStore.projects.length+1), blankProjectData(), mixerMode); });
+      $("projectRenameBtn").addEventListener("click", function(){ var p=activeProject(); var name=$("projectName").value.trim(); if(p&&name){p.name=name;p.updatedAt=new Date().toISOString();persistProjects();renderProjectSelect();updateProjectDetail();} });
+      $("projectDuplicateBtn").addEventListener("click", function(){ var p=activeProject(); if(p) createProject(p.name+" copy", JSON.parse(JSON.stringify(captureProjectData())), mixerMode); });
+      $("projectDeleteBtn").addEventListener("click", function(){
+        var p=activeProject(); if(!p || !confirm("Delete project “"+p.name+"” from this browser?")) return;
+        projectStore.projects=projectStore.projects.filter(function(x){return x.id!==p.id;});
+        if(!projectStore.projects.length){ var n={id:newProjectId(),name:"My first project",mode:mixerMode,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),data:blankProjectData()}; projectStore.projects=[n]; }
+        projectStore.activeId=projectStore.projects[0].id; persistProjects(); renderProjectSelect(); applyProjectData(activeProject().data);
+      });
+      $("projectExportBtn").addEventListener("click", function(){ saveActiveProject(true); var p=activeProject(); downloadBlob(new Blob([JSON.stringify({iecMixerProject:1,project:p},null,2)],{type:"application/json"}), p.name.replace(/[^\w-]+/g,"-")+".iec-mixer.json"); });
+      $("projectImportFile").addEventListener("change", function(){
+        var f=this.files&&this.files[0]; if(!f)return;
+        f.text().then(function(t){ var j=JSON.parse(t); var p=j.project||j; if(!p||!p.data) throw new Error("Not an IEC Mixer project"); createProject((p.name||"Imported project"), stripProjectSecrets(p.data), p.data.mode||mixerMode); })
+        .catch(function(e){ showNotice("<strong>Project import failed:</strong> "+escHtml(e.message)); });
+        this.value="";
+      });
+      $("projectCloudSaveBtn").addEventListener("click", function(){
+        saveActiveProject(true); var p=activeProject(); $("projectDetailState").textContent="Saving to IEC Suite…";
+        cloudProjectFetch("/api/yt-archive?action=podcast-project-save",{method:"POST",body:JSON.stringify({project:stripProjectSecrets(p)})})
+          .then(function(){ $("projectDetailState").textContent="Saved to IEC Suite: "+p.name; refreshCloudProjects(); })
+          .catch(function(e){ $("projectDetailState").textContent="IEC Suite save failed: "+e.message; });
+      });
+      $("projectCloudRefreshBtn").addEventListener("click", refreshCloudProjects);
+      $("projectCloudOpenBtn").addEventListener("click", function(){
+        var sel=$("projectCloudSelect"); var opt=sel.options[sel.selectedIndex]; if(!opt||!opt.value){refreshCloudProjects();return;}
+        var p=JSON.parse(opt.getAttribute("data-project"));
+        var existing=projectStore.projects.filter(function(x){return x.id===p.id;})[0];
+        saveActiveProject(true);
+        if(existing){ existing.name=p.name; existing.data=stripProjectSecrets(p.data); existing.updatedAt=p.updatedAt; projectStore.activeId=existing.id; }
+        else { projectStore.projects.push(stripProjectSecrets(p)); projectStore.activeId=p.id; }
+        persistProjects(); renderProjectSelect(); applyProjectData(activeProject().data);
+      });
+      $("projectCloudDeleteBtn").addEventListener("click", function(){
+        var id=$("projectCloudSelect").value; if(!id||!confirm("Delete selected project from IEC Suite?"))return;
+        cloudProjectFetch("/api/yt-archive?action=podcast-project-delete",{method:"POST",body:JSON.stringify({id:id})}).then(refreshCloudProjects)
+          .catch(function(e){$("projectDetailState").textContent="IEC Suite delete failed: "+e.message;});
+      });
+      document.addEventListener("input", scheduleProjectSave, true);
+      document.addEventListener("change", scheduleProjectSave, true);
+      document.addEventListener("click", function(){ setTimeout(scheduleProjectSave,50); }, true);
+      setInterval(function(){ relinkTimeline(); saveActiveProject(false); }, 5000);
+      window.addEventListener("beforeunload", function(){ saveActiveProject(true); });
+      window.__mixerProjectId = function(){ var p=activeProject(); return p?p.id:""; };
+      updateProjectDetail();
+    }
+    function importDirectLink(raw) {
+      var url=(raw||"").trim(); if(!url)return;
+      try {
+        var u=new URL(url);
+        if (/dropbox\.com$/.test(u.hostname)) { u.searchParams.set("dl","1"); url=u.toString(); }
+        var drive=url.match(/drive\.google\.com\/file\/d\/([^/]+)/);
+        if (drive) url="https://drive.google.com/uc?export=download&id="+drive[1];
+      } catch(e){ showNotice("<strong>Enter a direct file link.</strong>"); return; }
+      $("uploadState").textContent="Importing link…";
+      fetch(url).then(function(r){ if(!r.ok)throw new Error("HTTP "+r.status); return r.blob(); }).then(function(blob){
+        var name=decodeURIComponent((new URL(url).pathname.split("/").pop()||"linked-media"));
+        if(!/\.[a-z0-9]{2,5}$/i.test(name)) name += blob.type.indexOf("image/")===0?".png":blob.type.indexOf("audio/")===0?".mp3":".mp4";
+        addMediaFiles([new File([blob],name,{type:blob.type})],"direct link",{sourceUrl:url});
+        setMixerMode("recorded",true); $("group-montage").open=true;
+        $("uploadState").textContent="Imported "+name; scheduleProjectSave();
+      }).catch(function(e){ $("uploadState").textContent="Link import blocked ("+e.message+"). Download the file from Drive/Dropbox/OneDrive/iCloud, then drop it here or use Upload."; });
+    }
+    function refreshCloudMedia() {
+      return cloudProjectFetch("/api/yt-archive?action=podcast-media-list").then(function(j){
+        cloudMedia=j.media||[]; var sel=$("cloudMediaSelect"); sel.innerHTML='<option value="">IEC Suite cloud media</option>';
+        cloudMedia.forEach(function(m,i){ var o=document.createElement("option"); o.value=i; o.textContent=m.name; sel.appendChild(o); });
+        $("uploadState").textContent=cloudMedia.length+" file(s) in IEC Suite cloud"; return cloudMedia;
+      }).catch(function(e){ $("uploadState").textContent="IEC Suite cloud list failed: "+e.message; return []; });
+    }
+    function initUploadAnywhere() {
+      var overlay=document.createElement("div"); overlay.id="dropOverlay"; overlay.textContent="Drop video, audio or pictures to add to this project";
+      overlay.style.cssText="position:fixed;inset:18px;z-index:99;display:none;align-items:center;justify-content:center;background:rgba(11,36,71,.88);color:#fff;border:3px dashed #e8b13c;border-radius:18px;font:700 28px Barlow Condensed,sans-serif;text-align:center;padding:24px;pointer-events:none";
+      document.body.appendChild(overlay);
+      var dragDepth=0;
+      window.addEventListener("dragenter",function(e){ if(e.dataTransfer&&Array.prototype.indexOf.call(e.dataTransfer.types,"Files")>=0){dragDepth++;overlay.style.display="flex";} });
+      window.addEventListener("dragleave",function(){ dragDepth--; if(dragDepth<=0){dragDepth=0;overlay.style.display="none";} });
+      window.addEventListener("dragover",function(e){ e.preventDefault(); });
+      window.addEventListener("drop",function(e){ e.preventDefault(); dragDepth=0; overlay.style.display="none"; if(e.dataTransfer&&e.dataTransfer.files.length){ addMediaFiles(e.dataTransfer.files,"drag and drop"); setMixerMode("recorded",true); $("group-montage").open=true; scheduleProjectSave(); } });
+      window.addEventListener("paste",function(e){ var files=e.clipboardData&&e.clipboardData.files; if(files&&files.length){ addMediaFiles(files,"paste"); setMixerMode("recorded",true); scheduleProjectSave(); } });
+      if($("uploadPickerBtn")) $("uploadPickerBtn").addEventListener("click",function(){ $("mediaFileInput").click(); });
+      if($("directLinkBtn")) $("directLinkBtn").addEventListener("click",function(){ importDirectLink($("directLinkInput").value); });
+      if($("cloudMediaRefreshBtn")) $("cloudMediaRefreshBtn").addEventListener("click",refreshCloudMedia);
+      if($("cloudMediaOpenBtn")) $("cloudMediaOpenBtn").addEventListener("click",function(){
+        var m=$("cloudMediaSelect").value===""?null:cloudMedia[+$("cloudMediaSelect").value]; if(!m){refreshCloudMedia();return;}
+        fetchMediaRef({name:m.name,kind:m.kind||"video",type:m.contentType||"",cloudPath:m.pathname,cloudUrl:m.url}).then(function(ok){ $("uploadState").textContent=ok?"Opened "+m.name:"Cloud open failed for "+m.name; scheduleProjectSave(); });
+      });
+      if($("cloudMediaUploadBtn")) $("cloudMediaUploadBtn").addEventListener("click",async function(){
+        var items=mediaItems.filter(function(m){return m.file&&!m.cloudUrl;});
+        if(!items.length){ $("uploadState").textContent=mediaItems.length?"Media already in IEC Suite cloud":"Upload media first, then save it to IEC Suite cloud"; return; }
+        try{
+          var mod=await import("https://esm.sh/@vercel/blob@2.8.0/client");
+          for(var i=0;i<items.length;i++){
+            var m=items[i]; $("uploadState").textContent="Uploading "+m.name+" to IEC Suite…";
+            var path="podcast-media/"+(window.__mixerProjectId?window.__mixerProjectId():"project")+"/"+m.name.replace(/[^\w.\-]+/g,"-");
+            var res=await mod.upload(path,m.file,{access:"public",handleUploadUrl:"/api/podcast-upload"});
+            m.cloudPath=path; m.cloudUrl=res.url; m.source="IEC Suite cloud";
+          }
+          renderMediaBin(); saveActiveProject(true); refreshCloudMedia();
+          $("uploadState").textContent="Saved media to IEC Suite cloud";
+        }catch(e){ $("uploadState").textContent="IEC Suite media upload failed: "+(e.message||e); }
+      });
+    }
+    function initOnePager() { organizeOnePager(); initUploadAnywhere(); initProjects(); setMixerMode(mixerMode,true); }
 
     /* ---------------- Build the console ---------------- */
 
@@ -5920,6 +6374,7 @@
     refreshDevices();
     refreshCameras();
     var takesLoaded = loadStoredTakes();
+    initOnePager();
     requestAnimationFrame(tick);
     </script>
   </body>

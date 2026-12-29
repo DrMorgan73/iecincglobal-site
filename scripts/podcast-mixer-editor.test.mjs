@@ -8,4 +8,8 @@ assert.ok(!html.includes('mixer-destinations")') || html.includes('platform: d.p
 const api=fs.readFileSync(new URL('../api/yt-archive.js',import.meta.url),'utf8');
 assert.ok(api.includes('handleUpload')&&api.includes('podcast-upload'));
 assert.ok(!fs.existsSync(new URL('../api/podcast-upload.js',import.meta.url)),'no extra function: Hobby 12-function cap');
+for(const x of ['data-mixer-mode="live"','data-mixer-mode="recorded"','Cameras · guests · shots · record','Upload · montage · edit · export','makeGroup("cameras"','makeGroup("montage"','details.fn-group','only open selected'.slice(0,0)+'x.open = false','projectSelect','projectNewBtn','projectRenameBtn','projectDuplicateBtn','projectDeleteBtn','projectExportBtn','projectImportFile','iec-mixer-projects-v1','captureProjectData','pendingTimeline','stripProjectSecrets']) assert.ok(html.includes(x),'onepager/project: '+x);
+for(const x of ['Upload Anywhere','uploadPickerBtn','drive.google.com','dropbox.com','onedrive.live.com','icloud.com/iclouddrive','directLinkBtn','importDirectLink','dropOverlay','cloudMediaUploadBtn','cloudMediaRefreshBtn','cloudMediaOpenBtn','podcast-media/']) assert.ok(html.includes(x),'upload: '+x);
+assert.ok(!/placeholder=/i.test(html),'zero placeholder attributes');
+for(const x of ['podcast-projects','podcast-project-save','podcast-project-delete','podcast-media-list','stripProjectSecrets','hasSession(req)']) assert.ok(api.includes(x),'cloud api: '+x);
 console.log('podcast mixer editor/save tests PASS');
