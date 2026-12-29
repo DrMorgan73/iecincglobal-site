@@ -9,7 +9,7 @@
 // Env required: DESK_SESSION_SECRET (HMAC key for the session cookie).
 
 const HIDDEN_MIXER_PATH = '/iec-studio-4m8x2q';
-export const config = { matcher: ['/', '/index.html', '/es', '/es/', '/desk/:path*', HIDDEN_MIXER_PATH, HIDDEN_MIXER_PATH + '/'] };
+export const config = { matcher: ['/', '/index.html', '/es', '/es/', '/desk/:path*', '/iec-studio-4m8x2q', '/iec-studio-4m8x2q/'] };
 
 const enc = new TextEncoder();
 
