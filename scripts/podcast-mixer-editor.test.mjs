@@ -1,0 +1,7 @@
+import assert from 'node:assert'; import fs from 'node:fs';
+const html=fs.readFileSync(new URL('../desk/podcast-mixer.html',import.meta.url),'utf8');
+for(const x of ['value="downloads"','value="cloud"','showDirectoryPicker','Montage Editor','data-shot="closeup"','data-shot="auto"','splitAtPlayhead','Ripple delete','lutFilter','drawScopes','data-export-aspect="1080x1920"','deliverTake','/api/podcast-upload']) assert.ok(html.includes(x),x);
+assert.ok(!/coming soon/i.test(html));
+const api=fs.readFileSync(new URL('../api/podcast-upload.js',import.meta.url),'utf8');
+assert.ok(api.includes('handleUpload')&&api.includes('validSession'));
+console.log('podcast mixer editor/save tests PASS');

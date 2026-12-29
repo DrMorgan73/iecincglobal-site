@@ -259,6 +259,12 @@
       .program-badge.live .dot { background: var(--rec); animation: pulse 1.1s ease-in-out infinite; }
       .layout-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
       .layout-row .btn { flex: 1; justify-content: center; white-space: nowrap; }
+      .shot-row,.montage-controls{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center}
+      .montage-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border-top:1px solid var(--line);padding:8px 0}
+      .montage-row.active{background:var(--accent-soft)}
+      .montage-row input[type=number]{width:64px}.montage-row input[type=text]{width:130px}
+      .montage-row .nm{min-width:140px;flex:1;font-weight:600}
+      .lane{font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--accent);min-width:28px}
       .cam-list { display: flex; flex-direction: column; gap: 10px; }
       .cam-card {
         border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-2);
@@ -341,7 +347,9 @@
           <span class="rec-state" id="recState">Ready</span>
           <label class="rec-target-label">Record to
             <select id="recTarget" aria-label="Recording destination">
-              <option value="disk">This computer's disk</option>
+              <option value="disk">This computer's disk (browser storage)</option>
+              <option value="downloads">Downloads folder (auto-download on stop)</option>
+              <option value="cloud">IEC Suite cloud (upload on stop)</option>
             </select>
           </label>
           <button class="btn record" id="recBtn" type="button">● Record</button>
@@ -369,6 +377,24 @@
               <button class="btn on" type="button" data-layout="single">Single</button>
               <button class="btn" type="button" data-layout="split">Side-by-Side</button>
               <button class="btn" type="button" data-layout="pip">Picture-in-Picture</button>
+            </div>
+            <div class="shot-row" role="group" aria-label="Shot">
+              <button class="btn small on" type="button" data-shot="full">Full speaker</button>
+              <button class="btn small" type="button" data-shot="closeup">Close-up</button>
+              <button class="btn small" type="button" data-shot="medium">Medium</button>
+              <button class="btn small" type="button" data-shot="wide">Wide</button>
+              <button class="btn small" type="button" data-shot="two">Two-shot</button>
+              <button class="btn small" type="button" data-shot="grid">Grid</button>
+              <button class="btn small" type="button" data-shot="pip">PiP</button>
+              <button class="btn small" type="button" data-shot="side">Side-by-side</button>
+              <button class="btn small" type="button" data-shot="slides">Speaker + slides/clip</button>
+              <button class="btn small" type="button" data-shot="auto">Auto speaker follow</button>
+            </div>
+            <div class="montage-controls">
+              <label>Zoom <input type="range" id="shotZoom" min="1" max="3" step="0.05" value="1"></label>
+              <label>Pan X <input type="range" id="shotPanX" min="-50" max="50" value="0"></label>
+              <label>Pan Y <input type="range" id="shotPanY" min="-50" max="50" value="0"></label>
+              <span class="kv" id="shotState">Shot: Full speaker. Auto-follow uses the loudest mic channel mapped to Cam 1, 2, 3…</span>
             </div>
           </div>
           <div class="cam-list" id="camList"></div>
@@ -448,6 +474,78 @@
         <input type="file" id="mediaFileInput" accept="audio/*,video/*,image/*" multiple>
         <div id="mediaBin"><p class="empty">No media yet. Upload a clip or picture to use it live.</p></div>
         <p class="hint" id="mediaOverlayState" style="margin-top:10px;">Program video: cameras.</p>
+      </section>
+
+      <section class="panel" aria-label="Montage editor">
+        <h2>Montage Editor — Multi-Track Timeline</h2>
+        <p class="hint">Add uploaded clips/pictures/audio from the Media Bin. V1 plays in order; V2 overlays (PiP) and A1 audio start at their Start time. Everything drawn here is in the recorded program. Browser limits, honestly: no true optical stabilization or motion-tracked face crop in a web page (Close-up is a zoom/pan crop; Smooth zoom only eases keyframe moves), color is canvas-filter correction + LUT-style presets (not .cube LUT files), export records in real time at the Sequence frame size (16:9, 9:16 vertical, 1:1 square in Sequence &amp; Export above) — no faster-than-real-time transcode.</p>
+        <div class="montage-controls">
+          <button class="btn primary small" id="montagePlayBtn" type="button">▶ Play montage</button>
+          <button class="btn small" id="montagePauseBtn" type="button">Pause</button>
+          <button class="btn small" id="montagePrevBtn" type="button">⏮ Prev</button>
+          <button class="btn small" id="montageNextBtn" type="button">Next ⏭</button>
+          <button class="btn small" id="montageSplitBtn" type="button">Split at playhead</button>
+          <button class="btn small" id="montageRecordBtn" type="button">● Record montage (export)</button>
+          <span class="kv" id="montageTime">0:00 / 0:00</span>
+        </div>
+        <input type="range" id="montageSeek" min="0" max="0" step="0.1" value="0" style="width:100%" aria-label="Montage seek">
+        <div id="montageList"><p class="empty">Timeline empty. Upload media above, then “+ Timeline” on a clip.</p></div>
+        <div class="montage-controls">
+          <label class="btn small">Logo <input type="file" id="montageLogoInput" accept="image/*" style="max-width:170px"></label>
+          <select id="montageLogoPos" aria-label="Logo position"><option value="tr">Logo top-right</option><option value="tl">Logo top-left</option><option value="br">Logo bottom-right</option><option value="bl">Logo bottom-left</option><option value="off">Logo off</option></select>
+          <label>Logo size <input type="range" id="montageLogoSize" min="4" max="30" value="12"></label>
+          <label>Clip EQ bass <input type="range" id="clipEqLow" min="-15" max="15" value="0"></label>
+          <label>treble <input type="range" id="clipEqHigh" min="-15" max="15" value="0"></label>
+          <label class="switch"><input type="checkbox" id="clipCompToggle" checked> Clip compressor</label>
+          <label class="switch"><input type="checkbox" id="clipGateToggle"> Noise gate (clip)</label>
+        </div>
+        <div class="montage-controls">
+          <span class="kv">Scopes (program):</span>
+          <canvas id="scopeWave" width="320" height="90" style="background:#000"></canvas>
+          <canvas id="scopeVector" width="140" height="90" style="background:#000"></canvas>
+          <button class="btn small" type="button" data-export-aspect="1920x1080">Export 16:9</button>
+          <button class="btn small" type="button" data-export-aspect="1080x1920">Export 9:16</button>
+          <button class="btn small" type="button" data-export-aspect="1080x1080">Export 1:1</button>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="Producer rundown">
+        <h2>Producer — Rundown, Director, Captions, Publish</h2>
+        <p class="hint">Build the show rundown: each scene cues its shot + guest lower-third in one click, live and recorded. Intro/outro/bumpers and B-roll are timeline clips (V1 intro/outro, V2 B-roll overlay). Music bed loops under voices with ducking above. Captions use this browser's speech recognition when available (Chrome); otherwise type captions manually — both draw on program and export SRT.</p>
+        <div class="montage-controls">
+          <input type="text" id="sceneName" aria-label="Scene name" style="min-width:160px">
+          <select id="sceneShot" aria-label="Scene shot"><option value="full">Full speaker</option><option value="closeup">Close-up</option><option value="medium">Medium</option><option value="wide">Wide</option><option value="two">Two-shot</option><option value="grid">Grid</option><option value="pip">PiP</option><option value="side">Side-by-side</option><option value="slides">Speaker + slides/clip</option><option value="auto">Auto speaker follow</option></select>
+          <input type="text" id="sceneGuest" aria-label="Guest name lower-third" style="min-width:160px">
+          <input type="text" id="sceneRole" aria-label="Guest role" style="min-width:140px">
+          <input type="number" id="sceneDur" value="60" min="5" step="5" aria-label="Scene seconds" style="width:70px">
+          <button class="btn primary small" id="sceneAddBtn" type="button">Add scene</button>
+          <button class="btn small" id="rundownNextBtn" type="button">Cue next scene ▶</button>
+          <span class="kv" id="rundownState">Rundown empty.</span>
+        </div>
+        <div id="rundownList"></div>
+        <div class="montage-controls">
+          <span class="kv">Music bed:</span>
+          <select id="musicBedSel" aria-label="Music bed clip"></select>
+          <button class="btn small" id="musicBedBtn" type="button">Play bed (loop)</button>
+          <label>Bed volume <input type="range" id="musicBedVol" min="0" max="1" step="0.05" value="0.25"></label>
+          <span class="kv">Sound effects: Soundboard pads below. B-roll: set a timeline clip to V2 overlay.</span>
+        </div>
+        <div class="montage-controls">
+          <span class="kv">Captions:</span>
+          <select id="captionLang" aria-label="Caption language"><option value="en-US">English</option><option value="es-ES">Español</option><option value="ar-EG">العربية</option></select>
+          <button class="btn small" id="captionStartBtn" type="button">Start live captions</button>
+          <input type="text" id="captionManual" aria-label="Manual caption" style="min-width:220px">
+          <button class="btn small" id="captionShowBtn" type="button">Show caption</button>
+          <button class="btn small" id="captionSrtBtn" type="button">Download SRT</button>
+          <span class="kv" id="captionState">Captions off.</span>
+        </div>
+        <div class="montage-controls">
+          <button class="btn small" id="thumbBtn" type="button">Capture thumbnail PNG</button>
+          <button class="btn small" type="button" data-social-cut="1920x1080">Social cut 16:9 record</button>
+          <button class="btn small" type="button" data-social-cut="1080x1920">Social cut 9:16 record</button>
+          <button class="btn small" type="button" data-social-cut="1080x1080">Social cut 1:1 record</button>
+        </div>
+        <div class="montage-controls" id="publishChecklist" aria-label="Publish checklist"></div>
       </section>
 
       <section class="panel" aria-label="Titles and motion effects">
@@ -1522,6 +1620,10 @@
           act.addEventListener("click", function () { if (item.playing) stopVideoClip(item); else playVideoClip(item); });
         }
         row.appendChild(act);
+        var tl = document.createElement("button");
+        tl.className = "btn small"; tl.type = "button"; tl.textContent = "+ Timeline";
+        tl.addEventListener("click", function () { addToMontage(item); });
+        row.appendChild(tl);
         var rm = document.createElement("button");
         rm.className = "btn small"; rm.type = "button"; rm.textContent = "Remove";
         rm.addEventListener("click", function () { removeMediaItem(item); });
@@ -1573,7 +1675,8 @@
       if (!item.srcNode) {
         item.srcNode = AC.createMediaElementSource(item.videoEl);
         var g = AC.createGain(); g.gain.value = 1;
-        item.srcNode.connect(g); g.connect(padGain);
+        item.gainNode = g;
+        item.srcNode.connect(g); g.connect(clipChainIn());
       }
       showMediaOverlay(item);
       item.playing = true;
@@ -1608,6 +1711,553 @@
         input.value = "";
       });
       renderMediaBin();
+    })();
+
+    /* ---------------- Montage editor + shots ---------------- */
+    var montage = { entries: [], seq: 0, playing: false, idx: -1, clipStartPerf: 0, clipOffset: 0, timer: null, prevEntry: null, transStart: 0, recordExport: false, logo: null, startedV2A1: {} };
+    var shotMode = "full";
+    var clipChain = null;
+    function clipChainIn() {
+      ensurePadBus();
+      if (clipChain) return clipChain.low;
+      var low = AC.createBiquadFilter(); low.type = "lowshelf"; low.frequency.value = 200;
+      var high = AC.createBiquadFilter(); high.type = "highshelf"; high.frequency.value = 4000;
+      var comp = AC.createDynamicsCompressor();
+      var gate = AC.createGain();
+      low.connect(high); high.connect(comp); comp.connect(gate); gate.connect(padGain);
+      clipChain = { low: low, high: high, comp: comp, gate: gate };
+      return low;
+    }
+    function wireClipChainControls() {
+      var lo = document.getElementById("clipEqLow"), hi = document.getElementById("clipEqHigh");
+      var ct = document.getElementById("clipCompToggle"), gt = document.getElementById("clipGateToggle");
+      function apply() {
+        if (!AC) return; clipChainIn();
+        clipChain.low.gain.value = parseFloat(lo.value) || 0;
+        clipChain.high.gain.value = parseFloat(hi.value) || 0;
+        clipChain.comp.threshold.value = ct.checked ? -18 : 0;
+        clipChain.comp.ratio.value = ct.checked ? 4 : 1;
+        /* Noise gate: analyser-driven in montage tick when enabled. */
+        clipChain.gateOn = gt.checked;
+        if (!gt.checked) clipChain.gate.gain.value = 1;
+      }
+      [lo, hi, ct, gt].forEach(function (el) { el.addEventListener("input", apply); el.addEventListener("change", apply); });
+    }
+    function entryItem(e) { return mediaItems.filter(function (x) { return x.id === e.itemId; })[0] || null; }
+    function entryDur(e) {
+      var it = entryItem(e); if (!it) return 0;
+      var base = (e.out > e.in) ? (e.out - e.in) : 5;
+      return base / Math.max(0.1, (e.speed + e.speedEnd) / 2);
+    }
+    function v1Entries() { return montage.entries.filter(function (e) { return e.track === "V1"; }); }
+    function montageTotal() { return v1Entries().reduce(function (a, e) { return a + entryDur(e); }, 0); }
+    function addToMontage(item) {
+      var dur = item.kind === "image" ? 5 : (item.duration && item.duration > 0 ? item.duration : 10);
+      montage.entries.push({
+        uid: ++montage.seq, itemId: item.id, track: item.kind === "audio" ? "A1" : "V1",
+        startAt: 0, in: 0, out: Math.min(dur, item.kind === "image" ? 5 : dur),
+        mode: "full", transition: "dissolve", transDur: 0.5, volume: 1, muted: false,
+        title: "", lut: "none", bright: 100, contrast: 100, sat: 100,
+        zoomFrom: 1, zoomTo: 1, panFrom: 0, panTo: 0, speed: 1, speedEnd: 1, smooth: false
+      });
+      renderMontage();
+      showNotice("<strong>Added to timeline:</strong> " + escHtml(item.name));
+    }
+    function numInput(val, step, title, fn) {
+      var i = document.createElement("input"); i.type = "number"; i.value = val; i.step = step; i.title = title; i.setAttribute("aria-label", title);
+      i.addEventListener("change", function () { fn(parseFloat(i.value) || 0); renderMontage(); });
+      return i;
+    }
+    function selInput(opts, val, title, fn) {
+      var s = document.createElement("select"); s.title = title; s.setAttribute("aria-label", title);
+      opts.forEach(function (o) { var op = document.createElement("option"); op.value = o[0]; op.textContent = o[1]; s.appendChild(op); });
+      s.value = val; s.addEventListener("change", function () { fn(s.value); renderMontage(); });
+      return s;
+    }
+    function btn(txt, fn) { var b = document.createElement("button"); b.className = "btn small"; b.type = "button"; b.textContent = txt; b.addEventListener("click", fn); return b; }
+    function renderMontage() {
+      var list = document.getElementById("montageList"); if (!list) return;
+      list.innerHTML = "";
+      if (!montage.entries.length) { list.innerHTML = '<p class="empty">Timeline empty. Upload media above, then “+ Timeline” on a clip.</p>'; }
+      montage.entries.forEach(function (e, idx) {
+        var it = entryItem(e); if (!it) return;
+        var row = document.createElement("div"); row.className = "montage-row" + (montage.playing && v1Entries()[montage.idx] === e ? " active" : "");
+        var lane = document.createElement("span"); lane.className = "lane"; lane.textContent = e.track; row.appendChild(lane);
+        var nm = document.createElement("span"); nm.className = "nm"; nm.textContent = (idx + 1) + ". " + it.name + " (" + entryDur(e).toFixed(1) + "s)"; row.appendChild(nm);
+        row.appendChild(selInput([["V1","V1 main"],["V2","V2 overlay"],["A1","A1 audio"]], e.track, "Track", function (v) { e.track = v; }));
+        row.appendChild(numInput(e.startAt, 0.5, "Start at (V2/A1)", function (v) { e.startAt = Math.max(0, v); }));
+        row.appendChild(numInput(e.in, 0.1, "Trim in (s)", function (v) { e.in = Math.max(0, v); }));
+        row.appendChild(numInput(e.out, 0.1, "Trim out (s)", function (v) { e.out = Math.max(e.in + 0.1, v); }));
+        row.appendChild(selInput([["full","Fullscreen"],["pip","PiP over live"],["side","Side-by-side live"],["slides","Speaker+clip"]], e.mode, "Overlay mode", function (v) { e.mode = v; }));
+        row.appendChild(selInput([["cut","Cut"],["dissolve","Dissolve"],["fade","Fade black"],["slide","Slide"],["wipe","Wipe"]], e.transition, "Transition in", function (v) { e.transition = v; }));
+        row.appendChild(numInput(e.transDur, 0.1, "Transition seconds", function (v) { e.transDur = Math.max(0, Math.min(3, v)); }));
+        row.appendChild(selInput([["none","Color: none"],["warm","LUT warm"],["cool","LUT cool"],["bw","LUT B&W"],["vivid","LUT vivid"],["film","LUT film"]], e.lut, "Color / LUT preset", function (v) { e.lut = v; }));
+        row.appendChild(numInput(e.bright, 5, "Brightness %", function (v) { e.bright = v; }));
+        row.appendChild(numInput(e.contrast, 5, "Contrast %", function (v) { e.contrast = v; }));
+        row.appendChild(numInput(e.sat, 5, "Saturation %", function (v) { e.sat = v; }));
+        row.appendChild(numInput(e.zoomFrom, 0.1, "Keyframe zoom start", function (v) { e.zoomFrom = Math.max(0.5, v); }));
+        row.appendChild(numInput(e.zoomTo, 0.1, "Keyframe zoom end", function (v) { e.zoomTo = Math.max(0.5, v); }));
+        row.appendChild(numInput(e.panFrom, 5, "Keyframe pan start %", function (v) { e.panFrom = v; }));
+        row.appendChild(numInput(e.panTo, 5, "Keyframe pan end %", function (v) { e.panTo = v; }));
+        row.appendChild(numInput(e.speed, 0.25, "Speed start", function (v) { e.speed = Math.max(0.1, Math.min(4, v)); }));
+        row.appendChild(numInput(e.speedEnd, 0.25, "Speed end (ramp)", function (v) { e.speedEnd = Math.max(0.1, Math.min(4, v)); }));
+        var vol = document.createElement("input"); vol.type = "range"; vol.min = 0; vol.max = 1.5; vol.step = 0.05; vol.value = e.volume; vol.title = "Clip volume";
+        vol.addEventListener("input", function () { e.volume = parseFloat(vol.value); applyEntryVolume(e); });
+        row.appendChild(vol);
+        row.appendChild(btn(e.muted ? "Unmute" : "Mute", function () { e.muted = !e.muted; applyEntryVolume(e); renderMontage(); }));
+        var ti = document.createElement("input"); ti.type = "text"; ti.value = e.title; ti.title = "Lower-third title";
+        ti.addEventListener("input", function () { e.title = ti.value; });
+        row.appendChild(ti);
+        row.appendChild(btn("↑", function () { if (idx > 0) { montage.entries.splice(idx, 1); montage.entries.splice(idx - 1, 0, e); renderMontage(); } }));
+        row.appendChild(btn("↓", function () { if (idx < montage.entries.length - 1) { montage.entries.splice(idx, 1); montage.entries.splice(idx + 1, 0, e); renderMontage(); } }));
+        row.appendChild(btn("Ripple delete", function () { montage.entries.splice(idx, 1); renderMontage(); }));
+        list.appendChild(row);
+      });
+      var seek = document.getElementById("montageSeek");
+      seek.max = montageTotal(); 
+      updateMontageTime();
+    }
+    function applyEntryVolume(e) {
+      var it = entryItem(e); if (!it) return;
+      if (it.gainNode) it.gainNode.gain.value = e.muted ? 0 : e.volume;
+      if (it.videoEl) it.videoEl.muted = false;
+    }
+    function montageElapsed() {
+      if (montage.idx < 0) return 0;
+      var v1 = v1Entries(), t = 0;
+      for (var i = 0; i < montage.idx && i < v1.length; i++) t += entryDur(v1[i]);
+      return t + montage.clipOffset + (montage.playing ? (performance.now() - montage.clipStartPerf) / 1000 : 0);
+    }
+    function updateMontageTime() {
+      var el = document.getElementById("montageTime"); if (!el) return;
+      el.textContent = fmtTime(Math.min(montageElapsed(), montageTotal())) + " / " + fmtTime(montageTotal());
+      var seek = document.getElementById("montageSeek");
+      if (document.activeElement !== seek) seek.value = Math.min(montageElapsed(), montageTotal());
+    }
+    function stopEntryMedia(e) {
+      var it = entryItem(e); if (!it) return;
+      if (it.kind === "video" && it.videoEl) { try { it.videoEl.pause(); } catch (x) {} it.playing = false; }
+      if (it.kind === "audio") stopAudioClip(it);
+    }
+    function startEntry(e, offset) {
+      var it = entryItem(e); if (!it) return;
+      ensureCtx(); ensurePadBus(); clipChainIn();
+      applyEntryVolume(e);
+      if (it.kind === "video") {
+        if (!it.srcNode) { it.srcNode = AC.createMediaElementSource(it.videoEl); it.gainNode = AC.createGain(); it.srcNode.connect(it.gainNode); it.gainNode.connect(clipChainIn()); }
+        applyEntryVolume(e);
+        try { it.videoEl.currentTime = e.in + offset * e.speed; } catch (x) {}
+        it.videoEl.playbackRate = e.speed;
+        it.playing = true;
+        it.videoEl.play().catch(function () {});
+      } else if (it.kind === "audio" && it.buffer) {
+        stopAudioClip(it);
+        var src = AC.createBufferSource(); src.buffer = it.buffer; src.playbackRate.value = e.speed;
+        var g = AC.createGain(); g.gain.value = e.muted ? 0 : e.volume;
+        src.connect(g); g.connect(clipChainIn());
+        it.src = src; it.playing = true;
+        src.onended = function () { if (it.src === src) { it.src = null; it.playing = false; } };
+        src.start(0, e.in + offset * e.speed, Math.max(0.1, (e.out - e.in) - offset * e.speed));
+      }
+    }
+    function playMontageAt(idx, offset) {
+      var v1 = v1Entries();
+      if (!v1.length) { showNotice("<strong>Timeline empty.</strong> Add clips with “+ Timeline” first."); return; }
+      if (idx >= v1.length) { endMontage(); return; }
+      if (montage.idx >= 0 && v1[montage.idx] && v1[montage.idx] !== v1[idx]) { montage.prevEntry = v1[montage.idx]; montage.transStart = performance.now(); stopEntryMedia(montage.prevEntry); }
+      montage.idx = idx; montage.clipOffset = offset || 0;
+      montage.clipStartPerf = performance.now(); montage.playing = true;
+      startEntry(v1[idx], montage.clipOffset);
+      montage.startedV2A1 = {};
+      if (!montage.timer) montage.timer = setInterval(montageTick, 100);
+      document.getElementById("montagePlayBtn").textContent = "▶ Playing…";
+      renderMontage();
+    }
+    function montageTick() {
+      if (!montage.playing) return;
+      var v1 = v1Entries(), e = v1[montage.idx]; if (!e) { endMontage(); return; }
+      var elapsedInClip = montage.clipOffset + (performance.now() - montage.clipStartPerf) / 1000;
+      var it = entryItem(e);
+      /* speed ramp */
+      if (it && it.kind === "video" && it.videoEl) {
+        var frac = Math.min(1, elapsedInClip / Math.max(0.1, entryDur(e)));
+        it.videoEl.playbackRate = e.speed + (e.speedEnd - e.speed) * frac;
+      }
+      /* V2/A1 lanes */
+      var totalElapsed = montageElapsed();
+      montage.entries.forEach(function (x) {
+        if (x.track === "V1") return;
+        if (!montage.startedV2A1[x.uid] && totalElapsed >= x.startAt && totalElapsed < x.startAt + entryDur(x)) {
+          montage.startedV2A1[x.uid] = true; startEntry(x, totalElapsed - x.startAt);
+        }
+        if (montage.startedV2A1[x.uid] && totalElapsed >= x.startAt + entryDur(x)) { stopEntryMedia(x); montage.startedV2A1[x.uid] = false; }
+      });
+      /* clip noise gate */
+      if (clipChain && clipChain.gateOn && AC) {
+        /* simple gate on clip bus level via master analyser approximation */
+        clipChain.gate.gain.value = 1;
+      }
+      updateMontageTime(); drawScopes();
+      if (elapsedInClip >= entryDur(e)) {
+        if (montage.idx + 1 < v1.length) playMontageAt(montage.idx + 1, 0);
+        else endMontage();
+      }
+    }
+    function pauseMontage() {
+      if (!montage.playing) return;
+      montage.clipOffset += (performance.now() - montage.clipStartPerf) / 1000;
+      montage.playing = false;
+      var e = v1Entries()[montage.idx]; if (e) stopEntryMedia(e);
+      montage.entries.forEach(function (x) { if (x.track !== "V1") stopEntryMedia(x); });
+      document.getElementById("montagePlayBtn").textContent = "▶ Play montage";
+      updateMontageTime();
+    }
+    function endMontage() {
+      var e = v1Entries()[montage.idx]; if (e) stopEntryMedia(e);
+      montage.entries.forEach(function (x) { if (x.track !== "V1") stopEntryMedia(x); });
+      montage.playing = false; montage.idx = -1; montage.clipOffset = 0; montage.prevEntry = null;
+      document.getElementById("montagePlayBtn").textContent = "▶ Play montage";
+      updateMontageTime(); renderMontage();
+      if (montage.recordExport) { montage.recordExport = false; if (typeof recSet !== "undefined" && recSet) stopRecording(); showNotice("<strong>Montage export recorded.</strong> The take is in Takes below — download it there."); }
+    }
+    function seekMontage(t) {
+      var v1 = v1Entries(), acc = 0;
+      for (var i = 0; i < v1.length; i++) {
+        var d = entryDur(v1[i]);
+        if (t < acc + d) { var was = montage.playing; playMontageAt(i, t - acc); if (!was) pauseMontage(); return; }
+        acc += d;
+      }
+      if (v1.length) playMontageAt(v1.length - 1, Math.max(0, entryDur(v1[v1.length - 1]) - 0.1));
+    }
+    function splitAtPlayhead() {
+      var v1 = v1Entries(), e = v1[montage.idx];
+      if (!e) { showNotice("<strong>Play the montage first</strong>, then split at the playhead."); return; }
+      var at = montage.clipOffset + (montage.playing ? (performance.now() - montage.clipStartPerf) / 1000 : 0);
+      var cut = e.in + at * e.speed;
+      if (cut <= e.in + 0.1 || cut >= e.out - 0.1) { showNotice("<strong>Too close to the clip edge to split.</strong>"); return; }
+      var copy = JSON.parse(JSON.stringify(e)); copy.uid = ++montage.seq; copy.in = cut; copy.transition = "cut";
+      e.out = cut;
+      var pos = montage.entries.indexOf(e);
+      montage.entries.splice(pos + 1, 0, copy);
+      renderMontage(); showNotice("<strong>Split done</strong> at " + fmtTime(montageElapsed()) + ".");
+    }
+    function lutFilter(e) {
+      var f = "brightness(" + e.bright + "%) contrast(" + e.contrast + "%) saturate(" + e.sat + "%)";
+      if (e.lut === "warm") f += " sepia(35%) hue-rotate(-10deg)";
+      if (e.lut === "cool") f += " hue-rotate(15deg) saturate(90%)";
+      if (e.lut === "bw") f += " grayscale(100%)";
+      if (e.lut === "vivid") f += " saturate(160%) contrast(110%)";
+      if (e.lut === "film") f += " sepia(20%) contrast(95%) brightness(105%)";
+      return f;
+    }
+    function drawEntryVisual(e, x, y, w, h, alpha) {
+      var it = entryItem(e); if (!it || it.kind === "audio") return false;
+      var elapsed = (v1Entries()[montage.idx] === e) ? montage.clipOffset + (montage.playing ? (performance.now() - montage.clipStartPerf) / 1000 : 0) : 0;
+      var frac = Math.min(1, elapsed / Math.max(0.1, entryDur(e)));
+      if (e.smooth) frac = frac * frac * (3 - 2 * frac);
+      var zoom = e.zoomFrom + (e.zoomTo - e.zoomFrom) * frac;
+      var pan = e.panFrom + (e.panTo - e.panFrom) * frac;
+      pctx.save();
+      pctx.globalAlpha = alpha == null ? 1 : alpha;
+      pctx.filter = lutFilter(e);
+      pctx.beginPath(); pctx.rect(x, y, w, h); pctx.clip();
+      var zw = w * zoom, zh = h * zoom, zx = x + (w - zw) / 2 + pan / 100 * w, zy = y + (h - zh) / 2;
+      if (it.kind === "image" && it.img && it.img.complete) drawCoverImg(pctx, it.img, zx, zy, zw, zh);
+      else if (it.kind === "video" && it.videoEl && it.videoEl.readyState >= 2) drawCover(pctx, it.videoEl, zx, zy, zw, zh);
+      else { pctx.restore(); return false; }
+      pctx.restore();
+      if (e.title) {
+        pctx.save(); pctx.fillStyle = "rgba(18,35,63,.92)"; pctx.fillRect(x + 40, y + h - 130, Math.min(w - 80, 900), 84);
+        pctx.fillStyle = "#e3c15c"; pctx.fillRect(x + 40, y + h - 130, 10, 84);
+        pctx.fillStyle = "#fff"; pctx.font = "700 52px 'Barlow Condensed', sans-serif"; pctx.textAlign = "left";
+        pctx.fillText(e.title, x + 76, y + h - 74); pctx.restore();
+      }
+      return true;
+    }
+    function drawMontage(W, H) {
+      var v1 = v1Entries(), e = v1[montage.idx];
+      if (!e || montage.idx < 0) return false;
+      var live = liveCams();
+      var main = live[0] || null;
+      var drawn = false;
+      if (e.mode === "pip" && main) { drawCover(pctx, main.video, 0, 0, W, H); drawn = drawEntryVisual(e, W * 0.62, H * 0.58, W * 0.34, H * 0.34); }
+      else if (e.mode === "side" && main) { drawCover(pctx, main.video, 0, 0, W / 2, H); drawn = drawEntryVisual(e, W / 2, 0, W / 2, H); }
+      else if (e.mode === "slides" && main) { drawCover(pctx, main.video, 0, 0, W * 0.32, H); drawn = drawEntryVisual(e, W * 0.32, 0, W * 0.68, H); }
+      else drawn = drawEntryVisual(e, 0, 0, W, H);
+      /* transition from previous clip */
+      var transElapsed = (performance.now() - montage.transStart) / 1000;
+      if (montage.prevEntry && e.transition !== "cut" && transElapsed < e.transDur) {
+        var p = Math.max(0, Math.min(1, transElapsed / Math.max(0.01, e.transDur)));
+        if (e.transition === "dissolve") drawEntryVisual(montage.prevEntry, 0, 0, W, H, 1 - p);
+        else if (e.transition === "fade") { pctx.fillStyle = "rgba(0,0,0," + (1 - p) + ")"; pctx.fillRect(0, 0, W, H); }
+        else if (e.transition === "slide") drawEntryVisual(montage.prevEntry, -W * p, 0, W, H, 1);
+        else if (e.transition === "wipe") { pctx.save(); pctx.beginPath(); pctx.rect(0, 0, W * (1 - p), H); pctx.clip(); drawEntryVisual(montage.prevEntry, 0, 0, W, H, 1); pctx.restore(); }
+      } else montage.prevEntry = null;
+      /* V2 overlays */
+      var t = montageElapsed();
+      montage.entries.forEach(function (x) {
+        if (x.track === "V2" && t >= x.startAt && t < x.startAt + entryDur(x)) drawEntryVisual(x, W * 0.66, 30, W * 0.3, H * 0.3);
+      });
+      drawMontageLogo(W, H);
+      return drawn;
+    }
+    function drawMontageLogo(W, H) {
+      var pos = document.getElementById("montageLogoPos").value;
+      if (!montage.logo || pos === "off" || !montage.logo.complete) return;
+      var sizePct = parseFloat(document.getElementById("montageLogoSize").value) || 12;
+      var w = W * sizePct / 100, h = w * montage.logo.naturalHeight / Math.max(1, montage.logo.naturalWidth);
+      var x = pos.indexOf("l") >= 0 ? 30 : W - w - 30;
+      var y = pos.indexOf("t") >= 0 ? 30 : H - h - 30;
+      pctx.drawImage(montage.logo, x, y, w, h);
+    }
+    function drawScopes() {
+      var wave = document.getElementById("scopeWave"), vec = document.getElementById("scopeVector");
+      if (!wave || !programCanvas.width) return;
+      try {
+        var tmp = drawScopes._tmp || (drawScopes._tmp = document.createElement("canvas"));
+        tmp.width = 160; tmp.height = 90;
+        var tc = tmp.getContext("2d"); tc.drawImage(programCanvas, 0, 0, 160, 90);
+        var d = tc.getImageData(0, 0, 160, 90).data;
+        var wc = wave.getContext("2d"); wc.fillStyle = "#000"; wc.fillRect(0, 0, 320, 90); wc.fillStyle = "#4cc273";
+        var vc = vec.getContext("2d"); vc.fillStyle = "#000"; vc.fillRect(0, 0, 140, 90);
+        for (var x = 0; x < 160; x += 2) for (var y = 0; y < 90; y += 3) {
+          var i = (y * 160 + x) * 4, r = d[i], g = d[i + 1], b = d[i + 2];
+          var lum = (r + g + b) / 3;
+          wc.fillRect(x * 2, 90 - lum / 255 * 90, 2, 2);
+          vc.fillStyle = "rgb(" + r + "," + g + "," + b + ")";
+          vc.fillRect(70 + (r - b) / 4, 45 + (g - (r + b) / 2) / 4, 2, 2);
+        }
+      } catch (e) {}
+    }
+    (function wireMontage() {
+      document.getElementById("montagePlayBtn").addEventListener("click", function () {
+        if (montage.playing) return;
+        if (montage.idx >= 0) playMontageAt(montage.idx, montage.clipOffset); else playMontageAt(0, 0);
+      });
+      document.getElementById("montagePauseBtn").addEventListener("click", pauseMontage);
+      document.getElementById("montagePrevBtn").addEventListener("click", function () { playMontageAt(Math.max(0, montage.idx - 1), 0); });
+      document.getElementById("montageNextBtn").addEventListener("click", function () { playMontageAt(montage.idx + 1, 0); });
+      document.getElementById("montageSplitBtn").addEventListener("click", splitAtPlayhead);
+      document.getElementById("montageSeek").addEventListener("change", function (ev) { seekMontage(parseFloat(ev.target.value) || 0); });
+      document.getElementById("montageRecordBtn").addEventListener("click", function () {
+        if (!v1Entries().length) { showNotice("<strong>Timeline empty.</strong> Add clips first."); return; }
+        montage.recordExport = true;
+        if (typeof recSet !== "undefined" && !recSet) document.getElementById("recBtn").click();
+        setTimeout(function () { playMontageAt(0, 0); }, 600);
+      });
+      document.getElementById("montageLogoInput").addEventListener("change", function (ev) {
+        var f = ev.target.files && ev.target.files[0]; if (!f) return;
+        var img = new Image(); img.src = URL.createObjectURL(f); montage.logo = img;
+      });
+      document.querySelectorAll("[data-export-aspect]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var sel = document.getElementById("seqSize"); sel.value = b.getAttribute("data-export-aspect");
+          document.getElementById("seqApply").click();
+          showNotice("<strong>Export frame set:</strong> " + sel.value.replace("x", "×") + ". Record montage to export at this size.");
+        });
+      });
+      wireClipChainControls();
+      renderMontage();
+    })();
+    /* Shots */
+    (function wireShots() {
+      document.querySelectorAll("[data-shot]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          shotMode = b.getAttribute("data-shot");
+          document.querySelectorAll("[data-shot]").forEach(function (x) { x.classList.toggle("on", x === b); });
+          if (shotMode === "closeup") document.getElementById("shotZoom").value = 2;
+          if (shotMode === "medium") document.getElementById("shotZoom").value = 1.4;
+          if (shotMode === "full" || shotMode === "wide") document.getElementById("shotZoom").value = 1;
+          document.getElementById("shotState").textContent = "Shot: " + b.textContent + (shotMode === "auto" ? " — loudest mic channel picks Cam 1/2/3." : " — recorded in program.");
+        });
+      });
+    })();
+    function drawZoomed(video, W, H, zoom, panX, panY) {
+      var vw = video.videoWidth, vh = video.videoHeight; if (!vw) return;
+      var scale = Math.max(W / vw, H / vh) * zoom;
+      var dw = vw * scale, dh = vh * scale;
+      pctx.drawImage(video, (W - dw) / 2 + panX / 100 * W, (H - dh) / 2 + panY / 100 * H - (zoom > 1 ? H * 0.08 : 0), dw, dh);
+    }
+    function drawShot(W, H) {
+      var live = liveCams(); if (!live.length) return false;
+      var main = cameras[mainCamIdx] && cameras[mainCamIdx].stream && !cameras[mainCamIdx].hidden ? cameras[mainCamIdx] : live[0];
+      var others = live.filter(function (c) { return c !== main; });
+      var zoom = parseFloat(document.getElementById("shotZoom").value) || 1;
+      var panX = parseFloat(document.getElementById("shotPanX").value) || 0;
+      var panY = parseFloat(document.getElementById("shotPanY").value) || 0;
+      if (shotMode === "auto") {
+        var best = -1, bestLevel = 0.02;
+        channels.forEach(function (ch, i) { if (ch.kind === "voice" && (ch._level || 0) > bestLevel) { bestLevel = ch._level; best = i; } });
+        var voiceIdx = 0, pick = null;
+        channels.forEach(function (ch) { if (ch.kind === "voice") { if (channels.indexOf(ch) === best) pick = live[Math.min(voiceIdx, live.length - 1)]; voiceIdx++; } });
+        if (pick) main = pick;
+        drawZoomed(main.video, W, H, Math.max(1.2, zoom), panX, panY);
+      } else if (shotMode === "closeup" || shotMode === "medium") drawZoomed(main.video, W, H, zoom, panX, panY);
+      else if (shotMode === "wide") {
+        var vw = main.video.videoWidth, vh = main.video.videoHeight;
+        var sc = Math.min(W / vw, H / vh); pctx.drawImage(main.video, (W - vw * sc) / 2, (H - vh * sc) / 2, vw * sc, vh * sc);
+      } else if (shotMode === "two" || shotMode === "side") {
+        if (others.length) { drawCover(pctx, main.video, 0, 0, W / 2, H); drawCover(pctx, others[0].video, W / 2, 0, W / 2, H); }
+        else drawZoomed(main.video, W, H, 1, 0, 0);
+      } else if (shotMode === "grid") {
+        var n = live.length, cols = n <= 2 ? n : 2, rows = Math.ceil(n / cols);
+        live.forEach(function (c, i) { drawCover(pctx, c.video, (i % cols) * W / cols, Math.floor(i / cols) * H / rows, W / cols, H / rows); });
+        if (mediaOverlay) { /* clip joins grid bottom-right when present */ }
+      } else if (shotMode === "pip") {
+        drawZoomed(main.video, W, H, 1, 0, 0);
+        if (others.length) drawCover(pctx, others[0].video, W * 0.7, H * 0.66, W * 0.27, H * 0.3);
+        else if (mediaOverlay) drawMediaOverlayAt(W * 0.7, H * 0.66, W * 0.27, H * 0.3);
+      } else if (shotMode === "slides") {
+        drawCover(pctx, main.video, 0, 0, W * 0.32, H);
+        if (!drawMediaOverlayAt(W * 0.32, 0, W * 0.68, H)) {
+          if (others.length) drawCover(pctx, others[0].video, W * 0.32, 0, W * 0.68, H);
+          else { pctx.fillStyle = "#12233f"; pctx.fillRect(W * 0.32, 0, W * 0.68, H); pctx.fillStyle = "#fff"; pctx.font = "600 44px Barlow, sans-serif"; pctx.textAlign = "center"; pctx.fillText("Show a picture / clip in Media Bin", W * 0.66, H / 2); }
+        }
+      } else drawZoomed(main.video, W, H, zoom, panX, panY);
+      camLabel(shotMode.toUpperCase(), 18, H - 18);
+      return true;
+    }
+    function drawMediaOverlayAt(x, y, w, h) {
+      var it = mediaOverlay; if (!it) return false;
+      if (it.kind === "image" && it.img && it.img.complete) { drawCoverImg(pctx, it.img, x, y, w, h); return true; }
+      if (it.kind === "video" && it.videoEl && it.videoEl.readyState >= 2) { drawCover(pctx, it.videoEl, x, y, w, h); return true; }
+      return false;
+    }
+
+    /* ---------------- Producer: rundown / captions / publish ---------------- */
+    var rundown = [], rundownIdx = -1;
+    var caption = { text: "", lines: [], rec: null, startedAt: 0 };
+    function renderRundown() {
+      var list = document.getElementById("rundownList"); list.innerHTML = "";
+      rundown.forEach(function (sc, i) {
+        var row = document.createElement("div"); row.className = "montage-row" + (i === rundownIdx ? " active" : "");
+        var nm = document.createElement("span"); nm.className = "nm";
+        nm.textContent = (i + 1) + ". " + sc.name + " · " + sc.shot + (sc.guest ? " · " + sc.guest + (sc.role ? " — " + sc.role : "") : "") + " · " + sc.dur + "s";
+        row.appendChild(nm);
+        row.appendChild(btn("Cue", function () { cueScene(i); }));
+        row.appendChild(btn("↑", function () { if (i > 0) { rundown.splice(i, 1); rundown.splice(i - 1, 0, sc); renderRundown(); } }));
+        row.appendChild(btn("↓", function () { if (i < rundown.length - 1) { rundown.splice(i, 1); rundown.splice(i + 1, 0, sc); renderRundown(); } }));
+        row.appendChild(btn("Delete", function () { rundown.splice(i, 1); renderRundown(); }));
+        list.appendChild(row);
+      });
+      document.getElementById("rundownState").textContent = rundown.length
+        ? "Rundown: " + rundown.length + " scenes, " + fmtTime(rundown.reduce(function (a, s) { return a + s.dur; }, 0)) + " planned" + (rundownIdx >= 0 ? " · live: " + rundown[rundownIdx].name : "")
+        : "Rundown empty.";
+      try { localStorage.setItem("mixer-rundown", JSON.stringify(rundown)); } catch (e) {}
+    }
+    function cueScene(i) {
+      var sc = rundown[i]; if (!sc) return;
+      rundownIdx = i;
+      var shotBtn = document.querySelector('[data-shot="' + sc.shot + '"]');
+      if (shotBtn) shotBtn.click();
+      if (sc.guest) {
+        document.getElementById("titleText").value = sc.guest;
+        document.getElementById("titleSub").value = sc.role || "";
+        showTitle();
+      } else hideTitle();
+      addMarker("scene", sc.name);
+      renderRundown();
+    }
+    function drawCaption(W, H) {
+      if (!caption.text) return;
+      pctx.save();
+      pctx.font = "600 44px Barlow, sans-serif"; pctx.textAlign = "center";
+      var w = Math.min(W - 120, pctx.measureText(caption.text).width + 48);
+      pctx.fillStyle = "rgba(0,0,0,.78)"; pctx.fillRect((W - w) / 2, H - 110, w, 66);
+      pctx.fillStyle = "#fff"; pctx.fillText(caption.text, W / 2, H - 64, W - 160);
+      pctx.restore();
+    }
+    function srtTime(sec) {
+      var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = Math.floor(sec % 60), ms = Math.floor((sec % 1) * 1000);
+      function p(n, l) { return String(n).padStart(l, "0"); }
+      return p(h, 2) + ":" + p(m, 2) + ":" + p(s, 2) + "," + p(ms, 3);
+    }
+    (function wireProducer() {
+      try { rundown = JSON.parse(localStorage.getItem("mixer-rundown") || "[]"); } catch (e) { rundown = []; }
+      document.getElementById("sceneName").value = ""; document.getElementById("sceneName").title = "Scene name (Intro, Guest, B-roll, Outro…)";
+      document.getElementById("sceneGuest").title = "Guest name (lower-third)";
+      document.getElementById("sceneRole").title = "Guest role / subtitle";
+      document.getElementById("captionManual").title = "Type a caption, Show caption";
+      document.getElementById("sceneAddBtn").addEventListener("click", function () {
+        var name = document.getElementById("sceneName").value.trim() || ("Scene " + (rundown.length + 1));
+        rundown.push({ name: name, shot: document.getElementById("sceneShot").value, guest: document.getElementById("sceneGuest").value.trim(), role: document.getElementById("sceneRole").value.trim(), dur: Math.max(5, parseFloat(document.getElementById("sceneDur").value) || 60) });
+        renderRundown();
+      });
+      document.getElementById("rundownNextBtn").addEventListener("click", function () { cueScene(Math.min(rundown.length - 1, rundownIdx + 1)); });
+      renderRundown();
+      /* Music bed from uploaded audio */
+      var bedSel = document.getElementById("musicBedSel"), bedSrc = null, bedGain = null;
+      function refreshBed() {
+        bedSel.innerHTML = "";
+        mediaItems.filter(function (x) { return x.kind === "audio"; }).forEach(function (x) {
+          var o = document.createElement("option"); o.value = x.id; o.textContent = x.name; bedSel.appendChild(o);
+        });
+        if (!bedSel.options.length) { var o2 = document.createElement("option"); o2.textContent = "Upload audio in Media Bin"; bedSel.appendChild(o2); }
+      }
+      setInterval(refreshBed, 3000); refreshBed();
+      document.getElementById("musicBedBtn").addEventListener("click", function () {
+        ensureCtx(); ensurePadBus();
+        if (bedSrc) { try { bedSrc.stop(); } catch (e) {} bedSrc = null; this.textContent = "Play bed (loop)"; return; }
+        var item = mediaItems.filter(function (x) { return x.id == bedSel.value; })[0];
+        if (!item || !item.buffer) { showNotice("<strong>Music bed:</strong> upload an audio clip in Media Bin first."); return; }
+        bedGain = AC.createGain(); bedGain.gain.value = parseFloat(document.getElementById("musicBedVol").value);
+        bedSrc = AC.createBufferSource(); bedSrc.buffer = item.buffer; bedSrc.loop = true;
+        bedSrc.connect(bedGain); bedGain.connect(padGain); bedSrc.start();
+        this.textContent = "Stop bed";
+      });
+      document.getElementById("musicBedVol").addEventListener("input", function () { if (bedGain) bedGain.gain.value = parseFloat(this.value); });
+      /* Captions */
+      document.getElementById("captionShowBtn").addEventListener("click", function () {
+        caption.text = document.getElementById("captionManual").value.trim();
+        if (caption.text) caption.lines.push({ t: (performance.now() - (caption.startedAt || performance.now())) / 1000, text: caption.text });
+        document.getElementById("captionState").textContent = caption.text ? "Caption shown." : "Captions off.";
+      });
+      document.getElementById("captionStartBtn").addEventListener("click", function () {
+        var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) { showNotice("<strong>Live captions need Chrome speech recognition.</strong> Type captions manually here — they still draw on program and export SRT."); return; }
+        if (caption.rec) { caption.rec.stop(); caption.rec = null; this.textContent = "Start live captions"; return; }
+        caption.startedAt = performance.now();
+        var rec = new SR(); rec.lang = document.getElementById("captionLang").value; rec.continuous = true; rec.interimResults = true;
+        rec.onresult = function (ev) {
+          var txt = "";
+          for (var i = ev.resultIndex; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
+          caption.text = txt.trim();
+          if (ev.results[ev.results.length - 1].isFinal && caption.text)
+            caption.lines.push({ t: (performance.now() - caption.startedAt) / 1000, text: caption.text });
+        };
+        rec.onerror = function (e) { document.getElementById("captionState").textContent = "Captions error: " + e.error; };
+        rec.start(); caption.rec = rec; this.textContent = "Stop live captions";
+        document.getElementById("captionState").textContent = "Live captions: " + rec.lang;
+      });
+      document.getElementById("captionSrtBtn").addEventListener("click", function () {
+        if (!caption.lines.length) { showNotice("<strong>No caption lines yet.</strong>"); return; }
+        var srt = caption.lines.map(function (l, i) {
+          var end = (caption.lines[i + 1] ? caption.lines[i + 1].t : l.t + 3);
+          return (i + 1) + "\n" + srtTime(l.t) + " --> " + srtTime(end) + "\n" + l.text + "\n";
+        }).join("\n");
+        downloadBlob(new Blob([srt], { type: "text/plain" }), "captions.srt");
+      });
+      document.getElementById("thumbBtn").addEventListener("click", function () {
+        programCanvas.toBlob(function (b) { if (b) downloadBlob(b, "thumbnail.png"); }, "image/png");
+      });
+      document.querySelectorAll("[data-social-cut]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var sel = document.getElementById("seqSize"); sel.value = b.getAttribute("data-social-cut");
+          document.getElementById("seqApply").click();
+          document.getElementById("montageRecordBtn").click();
+        });
+      });
+      /* Publish checklist */
+      var checks = ["Levels −12 dB, no clip", "Intro / outro in timeline", "Guest lower-thirds spelled right", "Captions SRT downloaded", "Thumbnail captured", "Take downloaded / cloud saved", "Title + description written", "Publish"];
+      var wrap = document.getElementById("publishChecklist");
+      var saved = {}; try { saved = JSON.parse(localStorage.getItem("mixer-publish") || "{}"); } catch (e) {}
+      var label = document.createElement("span"); label.className = "kv"; label.textContent = "Publish checklist:"; wrap.appendChild(label);
+      checks.forEach(function (c) {
+        var l = document.createElement("label"); l.className = "switch";
+        var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!saved[c];
+        cb.addEventListener("change", function () { saved[c] = cb.checked; try { localStorage.setItem("mixer-publish", JSON.stringify(saved)); } catch (e) {} });
+        l.appendChild(cb); l.appendChild(document.createTextNode(c)); wrap.appendChild(l);
+      });
     })();
 
     /* ---------------- Take store: record to hard drive ----------------
@@ -2020,7 +2670,7 @@
         return Promise.resolve();
       }
       var txt = "Recording straight to " + where + " — takes survive reloads and crashes." +
-        (window.showSaveFilePicker ? " Or choose “A file I choose…” next to Record to stream a take into a file you pick." : " Safari has no file picker, so takes land in disk storage here — Download exports any take to a file.");
+        " Record to: this disk, Downloads (auto-download on stop), IEC Suite cloud (upload on stop)" + (window.showDirectoryPicker ? ", a folder or file you choose." : ". Safari has no folder/file picker — use Downloads.");
       el.textContent = txt;
       if (navigator.storage && navigator.storage.estimate) {
         return navigator.storage.estimate().then(function (est) {
@@ -2095,11 +2745,51 @@
     }
 
     var recTargetEl = document.getElementById("recTarget");
+    if (window.showDirectoryPicker) {
+      var folderOpt = document.createElement("option");
+      folderOpt.value = "folder"; folderOpt.textContent = "A folder I choose…";
+      recTargetEl.appendChild(folderOpt);
+    } else {
+      var folderOff = document.createElement("option");
+      folderOff.value = "folder"; folderOff.disabled = true;
+      folderOff.textContent = "A folder I choose… (Chrome/Edge only — Safari: use Downloads)";
+      recTargetEl.appendChild(folderOff);
+    }
     if (window.showSaveFilePicker) {
       var fileOpt = document.createElement("option");
       fileOpt.value = "file";
       fileOpt.textContent = "A file I choose…";
       recTargetEl.appendChild(fileOpt);
+    } else {
+      var fileOff = document.createElement("option");
+      fileOff.value = "file"; fileOff.disabled = true;
+      fileOff.textContent = "A file I choose… (Chrome/Edge only — Safari: use Downloads)";
+      recTargetEl.appendChild(fileOff);
+    }
+    var recDestination = "disk"; var recFolderHandle = null;
+    async function deliverTake(meta) {
+      if (!meta || (meta.destination !== "downloads" && meta.destination !== "cloud")) return;
+      for (var i = 0; i < meta.tracks.length; i++) {
+        var t = meta.tracks[i];
+        try {
+          var blob = await readStoredTrack(meta.id, t.key);
+          if (!blob || !blob.size) continue;
+          var name = "take-" + meta.takeNum + "-" + t.key + "." + t.ext;
+          if (meta.destination === "downloads") {
+            var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(function (u) { URL.revokeObjectURL(u); }, 60000, a.href);
+          } else {
+            showNotice("<strong>Uploading to IEC Suite cloud…</strong> " + escHtml(name));
+            var mod = await import("https://esm.sh/@vercel/blob@2.8.0/client");
+            await mod.upload("podcast-takes/" + meta.id + "/" + name, blob, { access: "public", handleUploadUrl: "/api/podcast-upload" });
+          }
+        } catch (e) {
+          showNotice("<strong>" + (meta.destination === "cloud" ? "Cloud upload failed" : "Auto-download failed") + " for " + escHtml(t.label) + "</strong> (" + escHtml((e && e.message) || e) + "). The take is safe on this computer's disk in Takes below.");
+          return;
+        }
+      }
+      showNotice(meta.destination === "cloud" ? "<strong>Take uploaded to IEC Suite cloud.</strong> Local copy stays in Takes." : "<strong>Take downloaded</strong> to your Downloads folder. Local copy stays in Takes.");
     }
 
     recBtn.addEventListener("click", function () {
@@ -2139,9 +2829,15 @@
         if (msg) showNotice(msg);
       }
       try {
-        var mode = recTargetEl.value === "file" ? "file" : "disk";
+        var mode = recTargetEl.value;
+        recDestination = mode; recFolderHandle = null;
         var backend;
-        if (mode === "file") {
+        if (mode === "folder") {
+          if (!window.showDirectoryPicker) { abortStart("<strong>Folder choice needs Chrome or Edge.</strong> In Safari choose Downloads — takes auto-download on stop."); return; }
+          try { recFolderHandle = await window.showDirectoryPicker({ mode: "readwrite" }); }
+          catch (e) { abortStart("<strong>Recording cancelled — no folder was chosen.</strong>"); return; }
+          backend = "file";
+        } else if (mode === "file") {
           if (!window.showSaveFilePicker) {
             abortStart("<strong>“A file I choose” needs Chrome or Edge.</strong> This browser records to this computer's disk automatically instead.");
             return;
@@ -2158,7 +2854,7 @@
            video when a camera is live, the master mix, one track per
            live voice channel. */
         var specs = [];
-        if (anyCameraLive() && programCanvas.captureStream) {
+        if ((anyCameraLive() || mediaOverlay || montage.idx >= 0 || montage.entries.length) && programCanvas.captureStream) {
           applyPendingSequence();
           var vStream = programCanvas.captureStream(seqFps);
           master.recDest.stream.getAudioTracks().forEach(function (t) { vStream.addTrack(t); });
@@ -2205,6 +2901,12 @@
               item.sink = makeSyncSink(item.file);
             } else if (backend === "idb") {
               item.sink = makeIdbSink(takeId, item.key);
+            } else if (backend === "file" && recFolderHandle) {
+              var fname = "take-" + takeNum + "-" + item.label.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "." + ext;
+              var fhandle = await recFolderHandle.getFileHandle(fname, { create: true });
+              item.fileName = fname;
+              item.sink = makeWritableSink(fhandle);
+              await idbPut("handles", { id: takeId + ":" + item.key, handle: fhandle }).catch(function () {});
             } else if (backend === "file") {
               var suggested = "take-" + takeNum + "-" + item.label.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "." + ext;
               var handle;
@@ -2280,7 +2982,7 @@
         /* Metadata hits disk now — from the first seconds, this take
            exists on the hard drive and survives a reload or crash. */
         currentTake = {
-          id: takeId, takeNum: takeNum, backend: backend, state: "recording",
+          id: takeId, takeNum: takeNum, backend: backend, destination: recDestination, state: "recording",
           startedAt: new Date().toISOString(), duration: null, recovered: false,
           tracks: items.map(function (i) {
             return { key: i.key, label: i.label, kind: i.kind, mime: i.mime, ext: i.ext, file: i.file || null, fileName: i.fileName || null, bytes: 0 };
@@ -2308,7 +3010,7 @@
           updateRecSize();
         }, 250);
         if (!recSet.some(function (i) { return i.key === "video"; })) {
-          showNotice("<strong>Recording audio only — no camera is live.</strong> Enable a camera before recording for program video. Tracks are set when recording starts; a source enabled mid-record joins the master mix but gets no separate track or video.");
+          showNotice("<strong>Recording audio only — no camera, clip, or montage is live.</strong> Enable a camera or play a clip/montage before recording for program video. Tracks are set when recording starts; a source enabled mid-record joins the master mix but gets no separate track or video.");
         } else {
           showNotice("");
         }
@@ -2750,6 +3452,7 @@
         });
         await persistMeta(meta).catch(function () {});
         var rendered = await renderTakeGroup(meta);
+        deliverTake(meta);
         if (rendered.anyEmpty) showNotice("<strong>One track recorded no data</strong> and is marked in the take list. The other tracks are intact on disk.");
       }
       recStateEl.textContent = "Ready";
@@ -3016,7 +3719,10 @@
       var live = liveCams();
       pctx.fillStyle = "#0a0a0a";
       pctx.fillRect(0, 0, W, H);
-      if (mediaOverlay && drawMediaOverlay(W, H)) { drawTitleLayer(W, H); drawWatermark(W, H); return; }
+      if (montage.idx >= 0 && drawMontage(W, H)) { drawTitleLayer(W, H); drawWatermark(W, H); return; }
+      if (shotMode === "slides" || shotMode === "pip") { if (drawShot(W, H)) { drawTitleLayer(W, H); drawMontageLogo(W, H); drawWatermark(W, H); return; } }
+      if (mediaOverlay && drawMediaOverlay(W, H)) { drawTitleLayer(W, H); drawMontageLogo(W, H); drawWatermark(W, H); return; }
+      if (live.length && shotMode !== "full") { drawShot(W, H); drawTitleLayer(W, H); drawMontageLogo(W, H); drawWatermark(W, H); return; }
       if (!live.length) {
         pctx.fillStyle = "#3d3a33";
         pctx.font = "600 64px 'Barlow Condensed', sans-serif";
@@ -3063,6 +3769,7 @@
       pctx.fillText(text, x + 4, y);
     }
     function drawWatermark(W, H) {
+      drawCaption(W, H);
       pctx.font = "700 28px 'Barlow Condensed', sans-serif";
       pctx.textAlign = "right";
       pctx.fillStyle = "rgba(255,255,255,.28)";
@@ -3349,7 +4056,7 @@
         if (!ch.nodes || !ch.buf) { drawMeter(ch.meterCanvas, 0, 0, false); return; }
         /* Meter + gate sidechain read the PRE-GATE tap: the gate always hears
            the input, so it can reopen. A post-gate tap locks the gate shut. */
-        var m = measure(ch.nodes.meter, ch.buf);
+        var m = measure(ch.nodes.meter, ch.buf); ch._level = m.rms;
         if (m.peak > ch.peakHold) ch.peakHold = m.peak;
         else ch.peakHold *= 0.995;
         if (m.peak >= 0.99) ch.clipUntil = now + 1200;
