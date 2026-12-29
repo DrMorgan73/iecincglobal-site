@@ -359,6 +359,20 @@
     </div>
 
     <main>
+      <section class="panel" aria-label="Theme">
+        <div class="montage-controls" style="margin:0">
+          <b>Theme</b>
+          <button class="btn small" type="button" data-theme-preset="light">Light</button>
+          <button class="btn small" type="button" data-theme-preset="dark">Dark</button>
+          <button class="btn small" type="button" data-theme-preset="iec">IEC Navy-Gold</button>
+          <button class="btn small" type="button" data-theme-preset="studio">Studio</button>
+          <label>Accent <input type="color" id="themeAccent" value="#ff7a2f"></label>
+          <label>Background <input type="color" id="themeBg" value="#131210"></label>
+          <label>Text <input type="color" id="themeText" value="#ede8dc"></label>
+          <label>Font size <input type="range" id="themeFont" min="13" max="19" step="1" value="15"></label>
+          <span class="kv" id="themeState"></span>
+        </div>
+      </section>
       <div class="notice" id="notice" role="status"></div>
 
       <section class="panel" aria-label="Video switcher">
@@ -2130,6 +2144,46 @@
       return false;
     }
 
+    /* Theme */
+    (function wireTheme() {
+      var presets = {
+        light: { "--bg": "#f4f1ea", "--bg-deep": "#e9e4d8", "--panel": "#ffffff", "--panel-2": "#f7f4ec", "--strip": "#ffffff", "--ink": "#1c1a16", "--ink-soft": "#4a463d", "--ink-faint": "#7a7568", "--line": "#ddd6c8", "--line-strong": "#c9c0ab", "--accent": "#c24e12", "--accent-soft": "#fdeadd" },
+        dark: { "--bg": "#131210", "--bg-deep": "#0c0b0a", "--panel": "#1d1b18", "--panel-2": "#23211d", "--strip": "#201e1a", "--ink": "#ede8dc", "--ink-soft": "#b3ac9c", "--ink-faint": "#7d7769", "--line": "#35322b", "--line-strong": "#49453b", "--accent": "#ff7a2f", "--accent-soft": "#3a2415" },
+        iec: { "--bg": "#0b2447", "--bg-deep": "#071a35", "--panel": "#12233f", "--panel-2": "#18304f", "--strip": "#12233f", "--ink": "#ffffff", "--ink-soft": "#cfd6e4", "--ink-faint": "#9fb0c9", "--line": "#2a4468", "--line-strong": "#3d5a85", "--accent": "#e3c15c", "--accent-soft": "#2a3d1f" },
+        studio: { "--bg": "#101418", "--bg-deep": "#0a0d10", "--panel": "#171d24", "--panel-2": "#1e2731", "--strip": "#171d24", "--ink": "#eef4fb", "--ink-soft": "#b8c6d6", "--ink-faint": "#8296ab", "--line": "#2b3644", "--line-strong": "#3d4e63", "--accent": "#2dd4bf", "--accent-soft": "#123a36" }
+      };
+      function apply(vars, font, name) {
+        Object.keys(vars).forEach(function (k) { document.documentElement.style.setProperty(k, vars[k]); });
+        if (font) document.body.style.fontSize = font + "px";
+        document.getElementById("themeState").textContent = name ? "Theme: " + name + " (saved)" : "Custom theme (saved)";
+        try { localStorage.setItem("mixer-theme", JSON.stringify({ vars: vars, font: font, name: name })); } catch (e) {}
+      }
+      document.querySelectorAll("[data-theme-preset]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var name = b.getAttribute("data-theme-preset");
+          apply(presets[name], parseFloat(document.getElementById("themeFont").value), b.textContent);
+          document.getElementById("themeAccent").value = presets[name]["--accent"];
+          document.getElementById("themeBg").value = presets[name]["--bg"];
+          document.getElementById("themeText").value = presets[name]["--ink"];
+        });
+      });
+      function custom() {
+        var vars = {};
+        vars["--accent"] = document.getElementById("themeAccent").value;
+        vars["--bg"] = document.getElementById("themeBg").value;
+        vars["--panel"] = document.getElementById("themeBg").value;
+        vars["--ink"] = document.getElementById("themeText").value;
+        vars["--ink-soft"] = document.getElementById("themeText").value;
+        apply(vars, parseFloat(document.getElementById("themeFont").value), "");
+      }
+      ["themeAccent", "themeBg", "themeText", "themeFont"].forEach(function (id) {
+        document.getElementById(id).addEventListener("input", custom);
+      });
+      try {
+        var saved = JSON.parse(localStorage.getItem("mixer-theme") || "null");
+        if (saved && saved.vars) { apply(saved.vars, saved.font, saved.name); if (saved.font) document.getElementById("themeFont").value = saved.font; }
+      } catch (e) {}
+    })();
     /* ---------------- Producer: rundown / captions / publish ---------------- */
     var rundown = [], rundownIdx = -1;
     var caption = { text: "", lines: [], rec: null, startedAt: 0 };
