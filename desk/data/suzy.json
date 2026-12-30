@@ -1,45 +1,42 @@
 {
-  "date": "Sunday, December 27, 2026",
+  "date": "Wednesday, December 30, 2026",
   "greeting": "Good morning, DrMorgan.",
   "needs_him": [
-    "Uber insurance expires Dec 29 — update it in the Uber app to keep earning. Lyft is closed: you uploaded the updated insurance Dec 26.",
-    "CNDA fix is done locally only (zero placeholders, duplicates removed, tests green) — the live page still showed placeholders and duplicated schedules Dec 26; deploy waits on your word.",
-    "Foundation is about 97% green, not 100: RESEND_API_KEY still missing, and a real test payment with webhook, ledger, receipt and refund is still unproven. No donor send until 100% green and your word.",
-    "Roberto replied Dec 26 evening with four AOL messages (9:10–9:13 PM, a ChatGPT share link) after your Foundation updates email — bodies still unopened.",
-    "INSNAPP Auto build 1.1.7 (13) is in TestFlight — your real-iPhone launch and Limo Admin / Driver / Rider tap-through with screenshot proof gates any App Store resubmit.",
-    "Aqwmiyat fixes are green locally only — TestFlight needs one interactive Apple ID + 2FA session from you, and the sacred-text flags await your decisions.",
-    "IEC IPTV Player web and Android TV builds are green locally, nothing deployed or submitted — your Smart TV test and your word to deploy are the gates.",
-    "GMF Session with Osama Syed was yesterday 2:30–3:00 PM EST — outcome unrecorded; no hospital names or targets before your CNDA and fee/role in writing.",
-    "GitHub PATs NEXUS-Muse/1 expire around Dec 28 and NEXUS-Muse112 around Jan 2 — regenerate only if still needed. PaperCut patch date is Dec 28; whether IEC/BPC/Foundation run it internet-facing is still unconfirmed.",
-    "Lyra decisions wait: build the Pushback-Hold Safety Gate locally, garak scans of IEC AI v4 / MEDEXEC / CURAVIA synthetic systems, and the supply-chain gate. IEC AI v4 production swap and INSNAPP Labor GPS also wait on your word.",
-    "CURAVIA pilot (56/100, NO-GO real-patient): your repo go-ahead, env keys, and Roberto's signatures remain the blockers.",
-    "New Year card sends await your recipient names and channel — nothing sent. Facebook Page deletion still awaits your password in Safari. Job hunt: micro1's ~30-minute desktop AI interview is the remaining step."
+    "Roberto mail unopened: Dec 29 8:01 PM BPC billing, Dec 30 12:02 and 12:16 AM ChatGPT share link, and 5:02 AM Foundation donation request letter. Tito Dec 29 8:32 PM BPC call for eMD 2027 also unopened.",
+    "Egypt/Casablanca flights Jan 6-25 for 2, nothing booked: choose the Jan 25 return, JetBlue checked bags, passport names and dates of birth, and payment approval. Dec 29 total $2,931.14 separate one-ways.",
+    "INSNAPP Auto 1.1.16 (22) in TestFlight, records cleared to zero: your iPhone launch, Limo/Driver/Rider tap-through, GPS and screenshot proof gate App Store and Play submission.",
+    "Aqwmiyat iOS 1.0.1 review completed Dec 28 11:52 PM EST, body unopened, so approved or rejected is unknown. Play 1.0.1 was in review.",
+    "Uber insurance for the Mercedes expired Dec 29: Rides and Delivery are paused until you resubmit the document in the Uber app.",
+    "Foundation: IRS Form 1023 submitted Dec 29 with $600 ACH, payment date Dec 31, determination awaited; AG review pending. No donor send until 100% green and your word.",
+    "Ariel/AGB: Steve Sharaf redline Dec 28 unopened. Do not sign until the wrong entity name is corrected in writing; compensation fee is blank in the documents.",
+    "SAM.gov: rotate the Individual Account API Key within 15 days of the Dec 29 reminder. SAM Active, TIN and CAGE remain unproven. GitHub PAT NEXUS-Muse112 expires about Jan 2.",
+    "myFICO credit-report-change alert Dec 29 5:06 PM unopened. IEC and MEDEXEC mailboxes unchecked since Dec 29 10:19 PM because the Mac was offline."
   ],
   "sections": [
     {
       "h": "Schedule",
       "lines": [
-        "No fixed appointments on your live Google Calendar today, Sunday, December 27, 2026 — the day is clear for focused work.",
-        "Next fixed items: New Year's Eve Dec 31, New Year's Day Jan 1, and Friday Prayer (Jumu'ah) Jan 1, 1:00–2:00 PM EST.",
-        "Hard dates: GitHub PATs and the PaperCut patch around Dec 28, Uber insurance expires Dec 29, PAT NEXUS-Muse112 around Jan 2. Lyft insurance is closed."
+        "No appointments on your live Google Calendar today, Wednesday, December 30.",
+        "Thursday, December 31 is New Year's Eve; the Foundation Form 1023 payment date is December 31.",
+        "Friday, January 1 is New Year's Day, with Friday Prayer (Jumu'ah) 1:00 to 2:00 PM EST. Nothing over it."
       ]
     },
     {
       "h": "Project email",
       "lines": [
-        "Gap, plainly: the IEC/MEDEXEC mailboxes are unchecked since Dec 26, 8:19 PM EST — Mac offline since 9:08 PM; checks at 12:19, 2:19 and 6:19 AM today could not read them. The watermark is held and the next run covers the gap.",
-        "AOL overnight: one new message at 4:00 AM — a Coinbase-impersonating phishing email, flagged do-not-click. No other important mail in that check.",
-        "Roberto's four Dec 26 evening AOL messages (ChatGPT share link) are still unopened, after your Foundation updates email sent 8:53 PM and verified in Sent."
+        "Roberto sent a Foundation donation request letter today at 5:02 AM, plus the same ChatGPT share link at 12:02 and 12:16 AM; all bodies unopened.",
+        "Still unopened: Roberto on BPC billing Dec 29 8:01 PM, Tito on the BPC eMD 2027 call Dec 29 8:32 PM, and Steve Sharaf's Aethora redline Dec 28.",
+        "IEC and MEDEXEC mailboxes were checked through Dec 29 8:19 PM, then unchecked overnight with the Mac offline; Data Supply new-device notices arrived Dec 29 evening."
       ]
     },
     {
       "h": "Agents watch",
       "lines": [
-        "Foundation membership, donations, Shop and Stripe checkout went live Dec 26 at about 97% green — RESEND_API_KEY and a real test payment/refund remain; GoFundMe stands at $22,278 of $50,000 with 112 donations, and no public EIN anywhere.",
-        "IEC self-teardown of all assets finished Dec 26 (public pages only, sites not edited); the CNDA placeholder/duplicate red was fixed locally only — deploy awaits your word.",
-        "MEDEXEC and ARBEXEC weaknesses unchanged per Dec 25–26 SWOT reports; ARBEXEC keep-green GREEN at 3b41532, Network petition window Dec 21–28 is not a grant. Lyra's Dec 26 Pushback-Hold gate is prepared, not built."
+        "Podcast Mixer one-pager with Live and Recorded Uploaded modes and multi-file montage went live Dec 29; real camera, record and cloud upload still need your signed-in test.",
+        "Foundation Back Office login and full edit control went live Dec 29; your real Suite-password login is still unproven.",
+        "MEDEXEC weekly audit stayed clean for a fourth week. ARBEXEC production probes passed Dec 29, but repo tests were not run, so it is not called green."
       ]
     }
   ],
-  "updated_at": "2026-12-27T07:15:00-05:00"
+  "updated_at": "2026-12-30T07:15:00-05:00"
 }
